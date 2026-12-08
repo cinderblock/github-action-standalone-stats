@@ -2,14 +2,19 @@
 
 ## Goal
 
-Act on Gemini 4 Neon's UX/UI review of the dashboard, PR comment and badges. Nothing is
-implemented yet; buckets below await Cameron's pick.
+Act on Gemini 4 Neon's UX/UI review of the dashboard, PR comment and badges. A, B and C are
+implemented on branch `ux-review`; D1 and D2 were skipped with reasons, D3 waits for the re-review.
 
 ## Decisions already made (don't re-ask)
 
 - Cameron, 2026-12-08: "merge all its suggested changes as you like". A, B, and C are approved,
   including the theme toggle ("I like the notion of supporting user settable themes somewhere").
-- D: Cameron asked why to skip it; the answer is pending in the thread.
+- D: answered in the thread; Cameron said "go for it" to the plan that skips D1 (after a WebKit
+  check) and D2, and folds D3 into a color pass after the re-review.
+- Theme picker lives in the footer (Auto / Light / Dark), saved in localStorage, applied before
+  first paint by an inline script in `viewer/index.html`.
+- Choices that come from the data (branches, events) are wrapping chips; fixed short sets (sorts,
+  theme, breakdown) are segmented controls; more than 5 options becomes a React Aria Select.
 
 ## Environment
 
@@ -21,6 +26,22 @@ implemented yet; buckets below await Cameron's pick.
 - Full review text: the delegate thread "Neon UX/UI review: standalone-stats dashboard".
 
 ## Findings / gotchas
+
+- **D1 verified as a capture artifact.** Headless WebKit (iPhone 15 profile) and Chromium, scrolled
+  to `#L98` of `src/badge.ts` on the live site: the line renders (`return COLORS.red;`). Only
+  `fullPage` screenshots skip `content-visibility: auto` rows. It stays.
+- **React Aria sets `title=""` on form fields** (Select's hidden `<select>`, SearchField's input) to
+  silence native validation tooltips. The e2e "no tooltips" check now ignores empty titles.
+- **React Aria's Switch input is visually hidden**, so Playwright can't click it by role; click its
+  label text.
+- **Phone overrides must come after the base rules.** The first pass put `.run-cards` phone rules in
+  the old `@media` block, above the new base rules, so the cards never showed on a phone. Phone
+  rules for new classes live in a second `@media` block at the end of `styles.css`.
+- **`bun test` without the repo script's `--timeout 30000`** times out the git push-race test at 5 s
+  under load. Use `bun run test`.
+- React Aria adds ~205 KB to the viewer bundle (270 → 475 KB, before gzip).
+- `Select`'s `selectedKey`/`onSelectionChange` are deprecated in react-aria-components 1.23; use
+  `value`/`onChange`.
 
 - **Full-page screenshots blank `content-visibility: auto` rows.** `.ln` (styles.css ~734) skips
   rendering off-screen; Playwright's `fullPage` capture shows lines 92–119 of `badge.ts` as empty
@@ -86,5 +107,9 @@ implemented yet; buckets below await Cameron's pick.
 ## Progress
 
 - [x] Neon review collected and triaged
-- [ ] Cameron picks buckets
-- [ ] Implement, e2e (desktop + phone), re-screenshot, Neon re-review
+- [x] Cameron picks buckets (A, B, C; D as recommended)
+- [x] Implement; lint, 109 unit tests, 27 e2e (desktop + phone) pass
+- [x] Re-screenshot over demo data, own visual pass (fixed phone cards, footer, chip wrapping)
+- [ ] Neon re-review of the new screenshots and comment
+- [ ] PR, CI, merge (on Cameron's yes), verify the live dashboard
+- [ ] D3 color pass if the re-review asks for it

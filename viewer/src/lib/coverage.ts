@@ -179,3 +179,20 @@ export function missRanges(
   }
   return out;
 }
+
+export type TreeSort = 'name' | 'lowest' | 'missed';
+
+/** Re-sort a listing: by name (folders first, as `listDir` gives), lowest
+ *  line coverage first, or most missed lines first. Entries with no
+ *  coverable lines go last. */
+export function sortEntries(entries: TreeEntry[], by: TreeSort): TreeEntry[] {
+  if (by === 'name') return entries;
+  const missed = (e: TreeEntry) => e.totals.lines.total - e.totals.lines.hit;
+  const pct = (e: TreeEntry) =>
+    e.totals.lines.total ? e.totals.lines.hit / e.totals.lines.total : 2;
+  const cmp =
+    by === 'lowest'
+      ? (a: TreeEntry, b: TreeEntry) => pct(a) - pct(b) || missed(b) - missed(a)
+      : (a: TreeEntry, b: TreeEntry) => missed(b) - missed(a) || pct(a) - pct(b);
+  return [...entries].sort((a, b) => cmp(a, b) || a.path.localeCompare(b.path));
+}

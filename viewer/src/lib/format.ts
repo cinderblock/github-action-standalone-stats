@@ -36,33 +36,34 @@ export function fmtDuration(ms: number): string {
 
 export const fmtInt = (n: number) => n.toLocaleString('en-US');
 
-/** Local time, 12-hour, with its zone: `Nov 8, 2026, 11:08 PM PST`. */
-export function fmtLocal(iso: string, withYear = true): string {
-  return new Date(iso).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    ...(withYear ? { year: 'numeric' } : {}),
+/** Local date, `YYYY-MM-DD`. */
+export function fmtDate(iso: string): string {
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** Local clock time, 12-hour, optionally with its zone: `11:08 PM PST`. */
+export function fmtClock(iso: string, zone = true): string {
+  return new Date(iso).toLocaleTimeString('en-US', {
     hour: 'numeric',
     minute: '2-digit',
-    timeZoneName: 'short',
+    ...(zone ? { timeZoneName: 'short' } : {}),
   });
 }
 
-/** UTC, 24-hour: `07:08Z`, with the date when it differs from the local one. */
+/** Local time with its zone: `2026-11-08 11:08 PM PST`. */
+export function fmtLocal(iso: string): string {
+  return `${fmtDate(iso)} ${fmtClock(iso)}`;
+}
+
+/** UTC, 24-hour: `07:08Z`, led by the UTC date when it differs from the
+ *  local one: `2026-11-09 07:08Z`. */
 export function fmtUtc(iso: string): string {
   const d = new Date(iso);
   const hm = d.toISOString().slice(11, 16);
-  const localDay = d.toLocaleDateString('en-CA');
   const utcDay = d.toISOString().slice(0, 10);
-  if (localDay === utcDay) return `${hm}Z`;
-  return `${hm}Z ${d.toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`;
-}
-
-export function fmtDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-  });
+  return utcDay === fmtDate(iso) ? `${hm}Z` : `${utcDay} ${hm}Z`;
 }
 
 export const shortSha = (sha: string) => sha.slice(0, 7);

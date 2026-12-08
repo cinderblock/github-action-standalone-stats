@@ -7,7 +7,7 @@ import {
   pct,
   formatPct,
   DefaultArtifactClient
-} from "./main-thpahjqj.js";
+} from "./main-6ay8634g.js";
 
 // src/coverage/patch.ts
 function addedLines(patch) {
@@ -252,6 +252,11 @@ async function getPull(ref, n, opts) {
   return body;
 }
 
+// src/post.ts
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 // src/publish/summary.ts
 var md = (s) => s.replace(/([\\`*_[\]<>|])/g, "\\$1").replace(/@(?=[\w-])|#(?=\d)/g, "$&&#8203;");
 var code = (s) => `\`${s.replace(/[`|\n]/g, "?")}\``;
@@ -291,14 +296,15 @@ function breakdown(title, cur, base) {
   if (!names.length)
     return [];
   const withBase = !!base;
+  const br = names.some((n) => cur[n].branches.total > 0);
   const out = [
-    `| ${title} | Lines |${withBase ? " Δ |" : ""} Branches | Files |`,
-    `| --- | ---: |${withBase ? " ---: |" : ""} ---: | ---: |`
+    `| ${title} | Lines |${withBase ? " Δ |" : ""}${br ? " Branches |" : ""} Files |`,
+    `| --- | ---: |${withBase ? " ---: |" : ""}${br ? " ---: |" : ""} ---: |`
   ];
   for (const n of names) {
     const c = cur[n];
     const d = withBase ? ` ${base?.[n] ? deltaPct(c.lines, base[n].lines) : "new"} |` : "";
-    out.push(`| ${md(n)}${c.carried ? " (carried forward)" : ""} | ${ratio(c.lines)} |${d} ${ratio(c.branches)} | ${c.files} |`);
+    out.push(`| ${md(n)}${c.carried ? " (carried forward)" : ""} | ${ratio(c.lines)} |${d}${br ? ` ${ratio(c.branches)} |` : ""} ${c.files} |`);
   }
   out.push("");
   return out;
@@ -531,7 +537,7 @@ function evaluate(rules, cov, base) {
           label,
           actual: d,
           ok: d <= rule.value + 0.000000001,
-          text: `${change(cur - was)} vs baseline (max drop ${rule.value})`
+          text: `${change(cur - was)} vs baseline (max drop ${rule.value} pts)`
         };
       }
     }
@@ -872,8 +878,10 @@ function renderComment(r, rules = r.rules) {
   const c = r.comparison;
   const short = r.run.sha.slice(0, 7);
   const baseRef = c?.baseSha ? code(c.baseSha.slice(0, 7)) : "";
+  const key = encodeURIComponent(r.run.key);
   const links = [
-    r.siteUrl ? `[Dashboard](${r.siteUrl})` : "",
+    r.siteUrl ? `[Dashboard](${r.siteUrl}${r.recorded ? `#/runs/${key}` : ""})` : "",
+    r.siteUrl && r.recorded && r.run.coverage?.detail ? `[Coverage](${r.siteUrl}#/coverage/${key})` : "",
     r.runUrl ? `[Run](${r.runUrl})` : ""
   ].filter(Boolean);
   const head = marker(r);
@@ -896,16 +904,19 @@ ${thresholdLine(results)}` : "";
     `### ${ok ? "✅" : "❌"} Standalone Stats for ${code(short)}`,
     ""
   ];
-  const thr = thresholdLine(results);
-  if (thr)
-    out.push(thr, "");
+  const measured = results.filter((x) => x.ok !== undefined);
+  const allMet = results.length > 0 && measured.length === results.length && !failing;
+  if (results.length && !allMet)
+    out.push(thresholdLine(results), "");
+  const rows = [];
   if (t.total) {
     const jobs = r.run.uploads.length;
     const runs = r.run.tests.totals.total;
     const across = runs !== t.total ? ` (${runs} results across ${plural(jobs, "job")})` : "";
     const flaky = r.run.tests.flaky ? ` · ⚠️ ${r.run.tests.flaky} flaky` : "";
+    let now;
     if (t.passed === t.total)
-      out.push(`✅ **${t.passed}** ${t.passed === 1 ? "test" : "tests"} passed${across}${flaky}`, "");
+      now = `✅ **${t.passed}** passed${across}${flaky}`;
     else {
       const parts = [
         bad ? `**${bad}** failing` : "",
@@ -913,26 +924,35 @@ ${thresholdLine(results)}` : "";
         t.skipped ? `${t.skipped} skipped` : "",
         t.other ? `${t.other} other` : ""
       ].filter(Boolean);
-      out.push(`${bad ? "❌" : "✅"} ${parts.join(" · ")} of ${plural(t.total, "test")}${across}${flaky}`, "");
+      now = `${bad ? "❌" : "✅"} ${parts.join(" · ")} of ${plural(t.total, "test")}${across}${flaky}`;
     }
-    if (c) {
-      const bits = [
-        c.newFailures.length ? `**${plural(c.newFailures.length, "new failure")}**` : "no new failures",
-        c.fixed.length ? `${c.fixed.length} fixed` : "",
-        c.stillFailing.length ? `${c.stillFailing.length} still failing` : ""
-      ].filter(Boolean);
-      out.push(`Compared with ${baseRef}: ${bits.join(", ")}.`, "");
-    }
+    const change = c ? [
+      c.newFailures.length ? `**${plural(c.newFailures.length, "new failure")}**` : "no new failures",
+      c.fixed.length ? `${c.fixed.length} fixed` : "",
+      c.stillFailing.length ? `${c.stillFailing.length} still failing` : ""
+    ].filter(Boolean).join(", ") : "";
+    rows.push(["Tests", now, change]);
   }
   const cov = r.run.coverage;
   if (cov) {
-    const d = deltaPct(cov.totals.lines, c?.baseCoverage?.totals.lines);
-    const bits = [
-      `**Coverage ${formatPct(cov.totals.lines)}**${d ? ` (${d})` : ""}`,
-      cov.patch ? cov.patch.total ? `**Patch ${formatPct(cov.patch)}** (${cov.patch.hit}/${cov.patch.total} changed lines ran${cov.patch.partial ? ", diff incomplete" : ""})` : "no coverable lines changed" : ""
-    ].filter(Boolean);
-    out.push(bits.join(" · "), "");
+    rows.push([
+      "Coverage",
+      `**${formatPct(cov.totals.lines)}**`,
+      deltaPct(cov.totals.lines, c?.baseCoverage?.totals.lines)
+    ]);
+    if (cov.patch)
+      rows.push([
+        "Patch",
+        cov.patch.total ? `**${formatPct(cov.patch)}** (${cov.patch.hit}/${cov.patch.total} changed lines ran${cov.patch.partial ? ", diff incomplete" : ""})` : "no coverable lines changed",
+        ""
+      ]);
   }
+  if (rows.length) {
+    const vs = c ? ` vs ${baseRef} |` : "";
+    out.push(`| | Now |${vs}`, `| --- | --- |${c ? " --- |" : ""}`, ...rows.map(([name, now, change]) => `| ${name} | ${now} |${c ? ` ${change || "—"} |` : ""}`), "");
+  }
+  if (allMet)
+    out.push(results.length === 1 ? `✅ Threshold met: ${md(results[0].label)} ${results[0].text}.` : `✅ All ${results.length} thresholds met.`, "");
   const details = [];
   if (c?.newFailures.length)
     details.push(list2("New failures", c.newFailures));
@@ -977,7 +997,7 @@ ${tables.join(`
   if (r.run.uploads.length > 1 && t.total) {
     const rows = r.run.uploads.map((u) => {
       const f = u.tests.failed + u.tests.errored;
-      return `| ${md(u.label)} | ${u.tests.passed} | ${f ? `**${f}**` : 0} | ${u.tests.skipped} | ${formatDuration(u.tests.durationMs)} | ${u.coverage ? formatPct(u.coverage.lines) : ""} |`;
+      return `| ${md(u.label)} | ${u.tests.passed} | ${f ? `**${f}**` : 0} | ${u.tests.skipped} | ${formatDuration(u.tests.durationMs)} | ${u.coverage ? formatPct(u.coverage.lines) : "—"} |`;
     });
     details.push(`<details><summary>${plural(r.run.uploads.length, "job")}</summary>
 
@@ -1019,9 +1039,6 @@ ${shown.join(`
 }
 
 // src/post.ts
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 async function upsertComment(repo, pr, report, rules, opts) {
   const body = renderComment(report, rules);
   const prefix = markerPrefix(report.workflow);

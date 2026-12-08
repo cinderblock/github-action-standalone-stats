@@ -1,10 +1,13 @@
 import { Suspense, use, useMemo } from 'react';
 import type { DetailFile, IndexEntry } from '../../../src/model.js';
+import { MultiChips, Picker, Segmented } from '../components/controls.js';
 import {
+  Crumbs,
   Empty,
   ErrorBoundary,
   Loading,
   Meter,
+  Na,
   Time,
 } from '../components/ui.js';
 import { getDetailIfKept, getIndex, getRun } from '../lib/data.js';
@@ -12,12 +15,22 @@ import {
   detailFlags,
   listDir,
   mergeDetail,
+  sortEntries,
   totalsByFile,
   type Coverage as Cov,
+  type TreeSort,
 } from '../lib/coverage.js';
-import { fmtInt, fmtPct, pctOf, shortSha } from '../lib/format.js';
+import {
+  fmtInt,
+  fmtLocal,
+  fmtPct,
+  pctOf,
+  plural,
+  shortSha,
+} from '../lib/format.js';
 import { href, navigate, useRoute } from '../lib/router.js';
 import { mainBranch, repoUrl } from '../lib/runs.js';
+import { usePageTitle } from '../lib/title.js';
 import { totals } from '../../../src/coverage/model.js';
 import { CoverageFile } from './CoverageFile.js';
 
@@ -47,6 +60,8 @@ export function parseFlags(q: URLSearchParams): string[] {
 /** `#/coverage[/<runKey>[/file/<path>]]` */
 export function Coverage({ parts }: { parts: string[] }) {
   const index = use(getIndex());
+  const file = parts[1] === 'file' ? parts.slice(2).join('/') : undefined;
+  usePageTitle(file ? `${file} coverage` : 'Coverage');
   const covRuns = index.runs.filter(r => r.coverage);
   let key = parts[0];
   if (!key) {
@@ -61,7 +76,6 @@ export function Coverage({ parts }: { parts: string[] }) {
         {key ? `Run ${key} has no coverage stored.` : 'No coverage stored yet.'}
       </Empty>
     );
-  const file = parts[1] === 'file' ? parts.slice(2).join('/') : undefined;
 
   return (
     <ErrorBoundary resetKey={entry.key}>
@@ -96,7 +110,19 @@ function WithDetail({
         </a>
         , <Time iso={entry.time} />
       </p>
-      <RunPicker covRuns={covRuns} value={entry.key} />
+      <RunPicker
+        covRuns={covRuns}
+        value={entry.key}
+        onChange={k =>
+          navigate(
+            href(file ? ['coverage', k, 'file', file] : ['coverage', k], {
+              path: route.query.get('path') ?? undefined,
+              flags: route.query.get('flags') ?? undefined,
+              sort: route.query.get('sort') ?? undefined,
+            }),
+          )
+        }
+      />
     </>
   );
 
@@ -115,13 +141,17 @@ function WithDetail({
   const all = detailFlags(detail);
   const sel = flags.filter(f => all.includes(f));
   const { cov, byFile } = mergedFor(detail, sel);
-  const flagLink = (next: string[]) =>
-    href(
-      file ? ['coverage', entry.key, 'file', file] : ['coverage', entry.key],
-      {
-        path: route.query.get('path') ?? undefined,
-        flags: next.join(',') || undefined,
-      },
+  const setFlags = (next: string[]) =>
+    navigate(
+      href(
+        file ? ['coverage', entry.key, 'file', file] : ['coverage', entry.key],
+        {
+          path: route.query.get('path') ?? undefined,
+          sort: route.query.get('sort') ?? undefined,
+          flags: [...next].sort().join(',') || undefined,
+        },
+      ),
+      true,
     );
 
   return (
@@ -129,33 +159,12 @@ function WithDetail({
       {header}
       {all.length > 1 && (
         <div className="filters">
-          <div className="field">
-            <span>Flags</span>
-            <div className="chips" role="group" aria-label="Flags">
-              <a
-                className={`chip toggle ${sel.length ? '' : 'on'}`}
-                href={flagLink([])}
-                aria-pressed={!sel.length}
-              >
-                All
-              </a>
-              {all.map(f => {
-                const on = sel.includes(f);
-                return (
-                  <a
-                    key={f}
-                    className={`chip toggle ${on ? 'on' : ''}`}
-                    aria-pressed={on}
-                    href={flagLink(
-                      on ? sel.filter(x => x !== f) : [...sel, f].sort(),
-                    )}
-                  >
-                    {f}
-                  </a>
-                );
-              })}
-            </div>
-          </div>
+          <MultiChips
+            label="Flags"
+            options={all.map(f => ({ id: f, label: f }))}
+            value={sel}
+            onChange={setFlags}
+          />
         </div>
       )}
       {file ? (
@@ -165,12 +174,13 @@ function WithDetail({
           sha={detail.sha}
           path={file}
           cov={cov}
-          back={href(['coverage', entry.key], {
-            path: file.includes('/')
-              ? file.slice(0, file.lastIndexOf('/'))
-              : undefined,
-            flags: sel.join(',') || undefined,
-          })}
+          dirHref={dir =>
+            href(['coverage', entry.key], {
+              path: dir || undefined,
+              flags: sel.join(',') || undefined,
+              sort: route.query.get('sort') ?? undefined,
+            })
+          }
         />
       ) : (
         <Tree
@@ -179,6 +189,7 @@ function WithDetail({
           runKey={entry.key}
           flags={sel}
           dir={route.query.get('path') ?? ''}
+          sort={(route.query.get('sort') as TreeSort | null) ?? 'name'}
         />
       )}
     </>
@@ -188,40 +199,32 @@ function WithDetail({
 function RunPicker({
   covRuns,
   value,
+  onChange,
 }: {
   covRuns: IndexEntry[];
   value: string;
+  onChange: (key: string) => void;
 }) {
   const recent = covRuns.slice(-50).reverse();
   if (recent.length < 2) return null;
+  const options = recent.map(r => {
+    const text = `${shortSha(r.sha)} · ${r.branch ?? '?'} · ${fmtPct(pctOf(r.coverage!.l), 2)} · ${fmtLocal(r.time)}`;
+    return { id: r.key, label: text, text };
+  });
+  if (!recent.some(r => r.key === value))
+    options.push({ id: value, label: value, text: value });
   return (
     <div className="filters">
-      <label className="field">
-        <span>Run</span>
-        <select
-          value={value}
-          onChange={e => navigate(href(['coverage', e.target.value]))}
-        >
-          {recent.map(r => (
-            <option key={r.key} value={r.key}>
-              {shortSha(r.sha)} · {r.branch ?? '?'} ·{' '}
-              {fmtPct(pctOf(r.coverage!.l), 2)} ·{' '}
-              {new Date(r.time).toLocaleString('en-US', {
-                month: 'short',
-                day: 'numeric',
-                hour: 'numeric',
-                minute: '2-digit',
-              })}
-            </option>
-          ))}
-          {!recent.some(r => r.key === value) && (
-            <option value={value}>{value}</option>
-          )}
-        </select>
-      </label>
+      <Picker label="Run" options={options} value={value} onChange={onChange} />
     </div>
   );
 }
+
+const TREE_SORTS: { id: TreeSort; label: string }[] = [
+  { id: 'name', label: 'Name' },
+  { id: 'lowest', label: 'Lowest %' },
+  { id: 'missed', label: 'Most missed' },
+];
 
 function Tree({
   cov,
@@ -229,51 +232,67 @@ function Tree({
   runKey,
   flags,
   dir,
+  sort,
 }: {
   cov: Cov;
   byFile: ReturnType<typeof totalsByFile>;
   runKey: string;
   flags: string[];
   dir: string;
+  sort: TreeSort;
 }) {
-  const entries = useMemo(() => listDir(cov, byFile, dir), [cov, byFile, dir]);
+  const entries = useMemo(
+    () => sortEntries(listDir(cov, byFile, dir), sort),
+    [cov, byFile, dir, sort],
+  );
   const here = useMemo(
     () => totals(cov, p => !dir || p.startsWith(`${dir}/`)),
     [cov, dir],
   );
   const f = flags.join(',') || undefined;
+  const s = sort === 'name' ? undefined : sort;
   const crumbs = dir ? dir.split('/') : [];
+  const br = entries.some(e => e.totals.branches.total > 0);
+  const at = (path: string | undefined) =>
+    href(['coverage', runKey], { path, flags: f, sort: s });
 
   return (
     <section>
-      <nav className="crumbs" aria-label="Directory">
-        <a href={href(['coverage', runKey], { flags: f })}>All files</a>
-        {crumbs.map((c, i) => (
-          <span key={i}>
-            {' / '}
-            {i === crumbs.length - 1 ? (
-              <b>{c}</b>
-            ) : (
-              <a
-                href={href(['coverage', runKey], {
-                  path: crumbs.slice(0, i + 1).join('/'),
-                  flags: f,
-                })}
-              >
-                {c}
-              </a>
-            )}
-          </span>
-        ))}
-      </nav>
+      <Crumbs
+        label="Directory"
+        steps={[
+          { text: 'All files', href: at(undefined) },
+          ...crumbs.map((c, i) => ({
+            text: c,
+            href: at(crumbs.slice(0, i + 1).join('/')),
+          })),
+        ]}
+      />
       <p className="muted">
         {fmtPct(pctOf(here.lines), 2)} of lines ({fmtInt(here.lines.hit)}/
         {fmtInt(here.lines.total)})
         {here.branches.total > 0 && (
           <>, {fmtPct(pctOf(here.branches), 2)} of branches</>
         )}{' '}
-        in {fmtInt(here.files)} files.
+        in {plural(here.files, 'file')}.
       </p>
+      <div className="filters">
+        <Segmented
+          label="Sort"
+          options={TREE_SORTS}
+          value={sort}
+          onChange={v =>
+            navigate(
+              href(['coverage', runKey], {
+                path: dir || undefined,
+                flags: f,
+                sort: v === 'name' ? undefined : v,
+              }),
+              true,
+            )
+          }
+        />
+      </div>
       {entries.length ? (
         <div className="scroll">
           <table className="tree">
@@ -282,7 +301,7 @@ function Tree({
                 <th>Name</th>
                 <th className="n">Lines</th>
                 <th className="n">Missed</th>
-                <th className="n">Branches</th>
+                {br && <th className="n">Branches</th>}
               </tr>
             </thead>
             <tbody>
@@ -292,12 +311,10 @@ function Tree({
                     <a
                       href={
                         e.dir
-                          ? href(['coverage', runKey], {
-                              path: e.path,
-                              flags: f,
-                            })
+                          ? at(e.path)
                           : href(['coverage', runKey, 'file', e.path], {
                               flags: f,
+                              sort: s,
                             })
                       }
                     >
@@ -306,7 +323,7 @@ function Tree({
                     {e.dir && (
                       <span className="muted small">
                         {' '}
-                        {fmtInt(e.files)} files
+                        {plural(e.files, 'file')}
                       </span>
                     )}
                   </td>
@@ -316,11 +333,15 @@ function Tree({
                   <td className="n">
                     {fmtInt(e.totals.lines.total - e.totals.lines.hit)}
                   </td>
-                  <td className="n">
-                    {e.totals.branches.total
-                      ? `${fmtPct(pctOf(e.totals.branches), 1)} (${e.totals.branches.hit}/${e.totals.branches.total})`
-                      : '—'}
-                  </td>
+                  {br && (
+                    <td className="n">
+                      {e.totals.branches.total ? (
+                        `${fmtPct(pctOf(e.totals.branches), 1)} (${e.totals.branches.hit}/${e.totals.branches.total})`
+                      ) : (
+                        <Na />
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

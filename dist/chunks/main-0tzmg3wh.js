@@ -15,350 +15,7 @@ import {
   encodeCoverage,
   decodeCoverage,
   DefaultArtifactClient
-} from "./main-thpahjqj.js";
-
-// src/coverage/read.ts
-import { existsSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
-import { relative } from "node:path";
-
-// src/paths.ts
-function toPosix(p) {
-  let s = p.replace(/\\/g, "/");
-  if (/^file:\/\//i.test(s)) {
-    s = decodeURIComponent(s.replace(/^file:\/\//i, ""));
-    if (/^\/[a-zA-Z]:/.test(s))
-      s = s.slice(1);
-  }
-  const drive = /^[a-zA-Z]:/.exec(s)?.[0];
-  if (drive)
-    s = s.slice(2);
-  const absolute = s.startsWith("/");
-  const out = [];
-  for (const seg of s.split("/")) {
-    if (!seg || seg === ".")
-      continue;
-    if (seg === ".." && out.length && out[out.length - 1] !== "..")
-      out.pop();
-    else
-      out.push(seg);
-  }
-  const body = out.join("/");
-  return `${drive ? drive.toLowerCase() : ""}${absolute ? "/" : ""}${body}`;
-}
-function sameFs(a, b, caseInsensitive) {
-  return caseInsensitive ? a.toLowerCase() === b.toLowerCase() : a === b;
-}
-function relativize(file, workspace, bases = []) {
-  const ws = toPosix(workspace);
-  const ci = /^[a-z]:/.test(ws) || /^[a-zA-Z]:/.test(file);
-  const tryStrip = (abs, root) => {
-    if (!root)
-      return;
-    const r = root.endsWith("/") ? root : `${root}/`;
-    if (abs.length > r.length && sameFs(abs.slice(0, r.length), r, ci))
-      return abs.slice(r.length);
-    if (sameFs(abs, root, ci))
-      return "";
-    return;
-  };
-  const f = toPosix(file);
-  const direct = tryStrip(f, ws);
-  if (direct !== undefined)
-    return direct;
-  for (const base of bases) {
-    const b = toPosix(base);
-    const joined = isAbsolute(f) ? f : toPosix(`${b}/${f}`);
-    const stripped = tryStrip(joined, ws);
-    if (stripped !== undefined)
-      return stripped;
-  }
-  const wsNoDrive = ws.replace(/^[a-z]:/, "").replace(/^\//, "");
-  const noDrive = tryStrip(f.replace(/^[a-z]:/, "").replace(/^\//, ""), wsNoDrive);
-  if (noDrive !== undefined)
-    return noDrive;
-  return f.replace(/^[a-z]:/, "").replace(/^\/+/, "");
-}
-function workspaceRelative(file, workspace, bases = [], exists) {
-  const ws = toPosix(workspace);
-  const ci = /^[a-z]:/.test(ws) || /^[a-zA-Z]:/.test(file);
-  const strip = (abs) => {
-    const r = ws.endsWith("/") ? ws : `${ws}/`;
-    if (abs.length > r.length && sameFs(abs.slice(0, r.length), r, ci))
-      return abs.slice(r.length);
-    return;
-  };
-  const f = toPosix(file);
-  if (isAbsolute(f))
-    return strip(f);
-  if (!bases.length)
-    return f || undefined;
-  const candidates = bases.map((b) => toPosix(`${b.replace(/[\\/]+$/, "")}/${f}`));
-  const ordered = exists ? [
-    ...candidates.filter((c) => exists(c)),
-    ...candidates.filter((c) => !exists(c))
-  ] : candidates;
-  for (const c of ordered) {
-    if (!isAbsolute(c))
-      return c;
-    const rel = strip(c);
-    if (rel !== undefined)
-      return rel;
-  }
-  return;
-}
-function isAbsolute(p) {
-  return p.startsWith("/") || /^[a-zA-Z]:/.test(p);
-}
-
-// src/readers/xml.ts
-function parseXml(text, arrays) {
-  const always = new Set(arrays);
-  const parser = new XMLParser({
-    ignoreAttributes: false,
-    attributeNamePrefix: "@",
-    textNodeName: "#text",
-    parseAttributeValue: false,
-    parseTagValue: false,
-    trimValues: false,
-    cdataPropName: false,
-    processEntities: true,
-    isArray: (name) => always.has(name)
-  });
-  return parser.parse(text);
-}
-function attr(node, name) {
-  if (!node || typeof node !== "object")
-    return;
-  const v = node[`@${name}`];
-  return v === undefined || v === null ? undefined : String(v);
-}
-function text(node) {
-  if (node === undefined || node === null)
-    return;
-  if (typeof node === "string")
-    return node;
-  if (typeof node === "object") {
-    const t = node["#text"];
-    if (t !== undefined)
-      return String(t);
-  }
-  return;
-}
-function children(node, name) {
-  if (!node || typeof node !== "object")
-    return [];
-  const v = node[name];
-  if (v === undefined || v === null)
-    return [];
-  if (Array.isArray(v))
-    return v.map((x) => typeof x === "object" && x ? x : {});
-  return [typeof v === "object" ? v : {}];
-}
-function secondsToMs(v) {
-  if (!v)
-    return 0;
-  const n = Number.parseFloat(v.replace(/,/g, ""));
-  return Number.isFinite(n) && n > 0 ? Math.round(n * 1000) : 0;
-}
-
-// src/coverage/cobertura.ts
-function isCobertura(xml) {
-  return /<coverage[\s>]/.test(xml.slice(0, 64 * 1024));
-}
-function isJacoco(xml) {
-  return /<!DOCTYPE report|<report[\s>]/.test(xml.slice(0, 64 * 1024));
-}
-function conditionBits(cc) {
-  const m = cc ? /\((\d+)\s*\/\s*(\d+)\)/.exec(cc) : null;
-  if (!m)
-    return;
-  const total = Math.min(Number(m[2]), LIMITS.branchesPerLine);
-  const hit = Math.min(Number(m[1]), total);
-  if (!total)
-    return;
-  return "1".repeat(hit) + "0".repeat(total - hit);
-}
-function readCobertura(xml) {
-  const doc = parseXml(xml, [
-    "source",
-    "package",
-    "class",
-    "line"
-  ]);
-  const root = doc.coverage;
-  if (!root)
-    throw new Error("no <coverage> root element");
-  const rawSources = children(root, "sources")[0]?.source;
-  const bases = (Array.isArray(rawSources) ? rawSources : [rawSources]).map((s) => text(s)?.trim() ?? "").filter(Boolean);
-  const files = new Map;
-  let lines = 0;
-  for (const pkg of children(children(root, "packages")[0], "package"))
-    for (const cls of children(children(pkg, "classes")[0], "class")) {
-      const name = attr(cls, "filename")?.trim();
-      if (!name)
-        continue;
-      let file = files.get(name);
-      if (!file) {
-        if (files.size >= LIMITS.files)
-          throw new Error(`more than ${LIMITS.files} files in a Cobertura report`);
-        file = new Map;
-        files.set(name, file);
-      }
-      for (const l of children(children(cls, "lines")[0], "line")) {
-        const n = Number(attr(l, "number"));
-        if (!Number.isInteger(n) || n < 1)
-          continue;
-        if (++lines > LIMITS.lines)
-          throw new Error(`more than ${LIMITS.lines} lines in a Cobertura report`);
-        const h = Number(attr(l, "hits"));
-        const br = attr(l, "branch") === "true" ? conditionBits(attr(l, "condition-coverage")) : undefined;
-        addLine(file, n, {
-          hits: Number.isFinite(h) && h > 0 ? h : 0,
-          ...br ? { br } : {}
-        });
-      }
-    }
-  return { files, bases };
-}
-
-// src/coverage/lcov.ts
-function isLcov(text) {
-  return /^(?:TN|SF):/m.test(text.slice(0, 64 * 1024));
-}
-function readLcov(text) {
-  const files = new Map;
-  let file;
-  let branches = new Map;
-  let lines = 0;
-  const flush = () => {
-    if (!file)
-      return;
-    for (const [line, list] of branches) {
-      const br = list.slice(0, LIMITS.branchesPerLine).map(([, , taken]) => taken ? "1" : "0").join("");
-      const cur = file.get(line);
-      if (cur)
-        cur.br = orBranches(cur.br, br);
-      else
-        file.set(line, { hits: -1, br });
-    }
-    branches = new Map;
-  };
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (line.startsWith("SF:")) {
-      flush();
-      const name = line.slice(3).trim();
-      file = files.get(name);
-      if (!file) {
-        if (files.size >= LIMITS.files)
-          throw new Error(`more than ${LIMITS.files} files in an lcov report`);
-        file = new Map;
-        files.set(name, file);
-      }
-    } else if (line === "end_of_record") {
-      flush();
-      file = undefined;
-    } else if (!file) {
-      continue;
-    } else if (line.startsWith("DA:")) {
-      const [n, hits] = line.slice(3).split(",");
-      const ln = Number(n);
-      if (!Number.isInteger(ln) || ln < 1)
-        continue;
-      if (++lines > LIMITS.lines)
-        throw new Error(`more than ${LIMITS.lines} lines in an lcov report`);
-      const h = Number(hits);
-      addLine(file, ln, { hits: Number.isFinite(h) && h > 0 ? h : 0 });
-    } else if (line.startsWith("BRDA:")) {
-      const [n, block, branch, taken] = line.slice(5).split(",");
-      const ln = Number(n);
-      if (!Number.isInteger(ln) || ln < 1 || block === undefined)
-        continue;
-      const list = branches.get(ln) ?? [];
-      list.push([block, branch ?? "", taken !== "-" && Number(taken) > 0]);
-      branches.set(ln, list);
-    }
-  }
-  flush();
-  return { files, bases: [] };
-}
-
-// src/coverage/read.ts
-var MAX_BYTES = 512 * 1024 * 1024;
-function parseCoverageFormat(raw) {
-  const v = raw.trim().toLowerCase();
-  if (!v || v === "auto")
-    return;
-  if (COVERAGE_FORMAT_LIST.includes(v))
-    return v;
-  throw new Error(`Unknown coverage format ${JSON.stringify(raw)} (expected auto, ${COVERAGE_FORMAT_LIST.join(", ")})`);
-}
-function detectCoverage(body, name, forced) {
-  const trimmed = body.trimStart();
-  if (forced === "cobertura" || !forced && trimmed.startsWith("<")) {
-    if (!forced && !isCobertura(trimmed)) {
-      if (isJacoco(trimmed))
-        throw new Error(`${name}: JaCoCo XML isn't supported; have JaCoCo write Cobertura or lcov, or convert it first`);
-      throw new Error(`${name}: XML, but not a Cobertura <coverage> report`);
-    }
-    return { format: "cobertura", raw: readCobertura(body) };
-  }
-  if (forced === "lcov" || isLcov(trimmed))
-    return { format: "lcov", raw: readLcov(body) };
-  throw new Error(`${name}: not lcov or Cobertura; can't detect the coverage format`);
-}
-function resolveRaw(raw, workspace, exists = existsSync) {
-  const coverage = new Map;
-  let external = 0;
-  for (const [name, file] of raw.files) {
-    const rel = workspaceRelative(name, workspace, raw.bases, exists);
-    if (rel === undefined || rel.startsWith("../")) {
-      external++;
-      continue;
-    }
-    mergeCoverage(coverage, new Map([[rel, file]]));
-  }
-  if (!coverage.size && raw.files.size) {
-    const relativeNames = [...raw.files].filter(([n]) => !/^([a-zA-Z]:|[\\/])/.test(n));
-    if (relativeNames.length) {
-      for (const [name, file] of relativeNames)
-        mergeCoverage(coverage, new Map([[toPosix(name), file]]));
-      return {
-        coverage,
-        external: raw.files.size - relativeNames.length,
-        keptRelative: true
-      };
-    }
-  }
-  return { coverage, external, keptRelative: false };
-}
-async function readCoveragePaths(paths, workspace, forced) {
-  const out = { sources: [], coverage: new Map, warnings: [] };
-  for (const p of paths) {
-    const s = await stat(p);
-    if (s.isDirectory())
-      continue;
-    if (s.size > MAX_BYTES)
-      throw new Error(`${p} is ${s.size} bytes; refusing to parse more than ${MAX_BYTES}`);
-    const body = (await readFile(p, "utf8")).replace(/^﻿/, "");
-    const shown = toPosix(relative(workspace, p)) || p;
-    const { format, raw } = detectCoverage(body, shown, forced);
-    const r = resolveRaw(raw, workspace);
-    if (r.keptRelative)
-      out.warnings.push(`${shown}: no file resolved inside the workspace, so its relative names were kept as written`);
-    else if (raw.files.size && !r.coverage.size)
-      out.warnings.push(`${shown}: every file is outside the workspace (${toPosix(workspace)}); nothing kept`);
-    mergeCoverage(out.coverage, r.coverage);
-    out.sources.push({
-      format,
-      path: shown,
-      files: r.coverage.size,
-      external: r.external
-    });
-  }
-  return out;
-}
+} from "./main-6ay8634g.js";
 
 // src/collect/gather.ts
 import { createHash } from "node:crypto";
@@ -2786,8 +2443,97 @@ function create(patterns, options) {
   });
 }
 
+// src/paths.ts
+function toPosix(p) {
+  let s = p.replace(/\\/g, "/");
+  if (/^file:\/\//i.test(s)) {
+    s = decodeURIComponent(s.replace(/^file:\/\//i, ""));
+    if (/^\/[a-zA-Z]:/.test(s))
+      s = s.slice(1);
+  }
+  const drive = /^[a-zA-Z]:/.exec(s)?.[0];
+  if (drive)
+    s = s.slice(2);
+  const absolute = s.startsWith("/");
+  const out = [];
+  for (const seg of s.split("/")) {
+    if (!seg || seg === ".")
+      continue;
+    if (seg === ".." && out.length && out[out.length - 1] !== "..")
+      out.pop();
+    else
+      out.push(seg);
+  }
+  const body = out.join("/");
+  return `${drive ? drive.toLowerCase() : ""}${absolute ? "/" : ""}${body}`;
+}
+function sameFs(a, b, caseInsensitive) {
+  return caseInsensitive ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+function relativize(file, workspace, bases = []) {
+  const ws = toPosix(workspace);
+  const ci = /^[a-z]:/.test(ws) || /^[a-zA-Z]:/.test(file);
+  const tryStrip = (abs, root) => {
+    if (!root)
+      return;
+    const r = root.endsWith("/") ? root : `${root}/`;
+    if (abs.length > r.length && sameFs(abs.slice(0, r.length), r, ci))
+      return abs.slice(r.length);
+    if (sameFs(abs, root, ci))
+      return "";
+    return;
+  };
+  const f = toPosix(file);
+  const direct = tryStrip(f, ws);
+  if (direct !== undefined)
+    return direct;
+  for (const base of bases) {
+    const b = toPosix(base);
+    const joined = isAbsolute(f) ? f : toPosix(`${b}/${f}`);
+    const stripped = tryStrip(joined, ws);
+    if (stripped !== undefined)
+      return stripped;
+  }
+  const wsNoDrive = ws.replace(/^[a-z]:/, "").replace(/^\//, "");
+  const noDrive = tryStrip(f.replace(/^[a-z]:/, "").replace(/^\//, ""), wsNoDrive);
+  if (noDrive !== undefined)
+    return noDrive;
+  return f.replace(/^[a-z]:/, "").replace(/^\/+/, "");
+}
+function workspaceRelative(file, workspace, bases = [], exists) {
+  const ws = toPosix(workspace);
+  const ci = /^[a-z]:/.test(ws) || /^[a-zA-Z]:/.test(file);
+  const strip = (abs) => {
+    const r = ws.endsWith("/") ? ws : `${ws}/`;
+    if (abs.length > r.length && sameFs(abs.slice(0, r.length), r, ci))
+      return abs.slice(r.length);
+    return;
+  };
+  const f = toPosix(file);
+  if (isAbsolute(f))
+    return strip(f);
+  if (!bases.length)
+    return f || undefined;
+  const candidates = bases.map((b) => toPosix(`${b.replace(/[\\/]+$/, "")}/${f}`));
+  const ordered = exists ? [
+    ...candidates.filter((c) => exists(c)),
+    ...candidates.filter((c) => !exists(c))
+  ] : candidates;
+  for (const c of ordered) {
+    if (!isAbsolute(c))
+      return c;
+    const rel = strip(c);
+    if (rel !== undefined)
+      return rel;
+  }
+  return;
+}
+function isAbsolute(p) {
+  return p.startsWith("/") || /^[a-zA-Z]:/.test(p);
+}
+
 // src/readers/index.ts
-import { readdir, readFile as readFile2, stat as stat2 } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { basename as basename3, dirname as dirname3, join as join2 } from "node:path";
 
 // src/readers/allure.ts
@@ -2903,6 +2649,57 @@ function readCtrf(json, workspace) {
   });
 }
 
+// src/readers/xml.ts
+function parseXml(text, arrays) {
+  const always = new Set(arrays);
+  const parser = new XMLParser({
+    ignoreAttributes: false,
+    attributeNamePrefix: "@",
+    textNodeName: "#text",
+    parseAttributeValue: false,
+    parseTagValue: false,
+    trimValues: false,
+    cdataPropName: false,
+    processEntities: true,
+    isArray: (name) => always.has(name)
+  });
+  return parser.parse(text);
+}
+function attr(node, name) {
+  if (!node || typeof node !== "object")
+    return;
+  const v = node[`@${name}`];
+  return v === undefined || v === null ? undefined : String(v);
+}
+function text(node) {
+  if (node === undefined || node === null)
+    return;
+  if (typeof node === "string")
+    return node;
+  if (typeof node === "object") {
+    const t = node["#text"];
+    if (t !== undefined)
+      return String(t);
+  }
+  return;
+}
+function children(node, name) {
+  if (!node || typeof node !== "object")
+    return [];
+  const v = node[name];
+  if (v === undefined || v === null)
+    return [];
+  if (Array.isArray(v))
+    return v.map((x) => typeof x === "object" && x ? x : {});
+  return [typeof v === "object" ? v : {}];
+}
+function secondsToMs(v) {
+  if (!v)
+    return 0;
+  const n = Number.parseFloat(v.replace(/,/g, ""));
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 1000) : 0;
+}
+
 // src/readers/junit.ts
 var ARRAYS = [
   "testsuite",
@@ -2999,12 +2796,12 @@ function statusOf(tc, failures, errors, skipped) {
 
 // src/readers/index.ts
 var TEST_FORMATS = TEST_FORMAT_LIST;
-var MAX_BYTES2 = 256 * 1024 * 1024;
+var MAX_BYTES = 256 * 1024 * 1024;
 async function readText(path) {
-  const s = await stat2(path);
-  if (s.size > MAX_BYTES2)
-    throw new Error(`${path} is ${s.size} bytes; refusing to parse more than ${MAX_BYTES2}`);
-  return (await readFile2(path, "utf8")).replace(/^﻿/, "");
+  const s = await stat(path);
+  if (s.size > MAX_BYTES)
+    throw new Error(`${path} is ${s.size} bytes; refusing to parse more than ${MAX_BYTES}`);
+  return (await readFile(path, "utf8")).replace(/^﻿/, "");
 }
 var isAllureFile = (f) => f.endsWith("-result.json");
 async function readAllureDir(dir, files) {
@@ -3023,7 +2820,7 @@ async function readTestPaths(paths, workspace, forced) {
   const out = [];
   const allureFiles = new Map;
   for (const p of paths) {
-    const s = await stat2(p);
+    const s = await stat(p);
     if (s.isDirectory()) {
       if (forced && forced !== "allure")
         throw new Error(`${p} is a directory; only Allure results are read from directories`);
@@ -3067,6 +2864,209 @@ async function readTestPaths(paths, workspace, forced) {
   }
   for (const [dir, files] of allureFiles)
     out.push(await readAllureDir(dir, files));
+  return out;
+}
+
+// src/coverage/read.ts
+import { existsSync } from "node:fs";
+import { readFile as readFile2, stat as stat2 } from "node:fs/promises";
+import { relative } from "node:path";
+
+// src/coverage/cobertura.ts
+function isCobertura(xml) {
+  return /<coverage[\s>]/.test(xml.slice(0, 64 * 1024));
+}
+function isJacoco(xml) {
+  return /<!DOCTYPE report|<report[\s>]/.test(xml.slice(0, 64 * 1024));
+}
+function conditionBits(cc) {
+  const m = cc ? /\((\d+)\s*\/\s*(\d+)\)/.exec(cc) : null;
+  if (!m)
+    return;
+  const total = Math.min(Number(m[2]), LIMITS.branchesPerLine);
+  const hit = Math.min(Number(m[1]), total);
+  if (!total)
+    return;
+  return "1".repeat(hit) + "0".repeat(total - hit);
+}
+function readCobertura(xml) {
+  const doc = parseXml(xml, [
+    "source",
+    "package",
+    "class",
+    "line"
+  ]);
+  const root = doc.coverage;
+  if (!root)
+    throw new Error("no <coverage> root element");
+  const rawSources = children(root, "sources")[0]?.source;
+  const bases = (Array.isArray(rawSources) ? rawSources : [rawSources]).map((s) => text(s)?.trim() ?? "").filter(Boolean);
+  const files = new Map;
+  let lines = 0;
+  for (const pkg of children(children(root, "packages")[0], "package"))
+    for (const cls of children(children(pkg, "classes")[0], "class")) {
+      const name = attr(cls, "filename")?.trim();
+      if (!name)
+        continue;
+      let file = files.get(name);
+      if (!file) {
+        if (files.size >= LIMITS.files)
+          throw new Error(`more than ${LIMITS.files} files in a Cobertura report`);
+        file = new Map;
+        files.set(name, file);
+      }
+      for (const l of children(children(cls, "lines")[0], "line")) {
+        const n = Number(attr(l, "number"));
+        if (!Number.isInteger(n) || n < 1)
+          continue;
+        if (++lines > LIMITS.lines)
+          throw new Error(`more than ${LIMITS.lines} lines in a Cobertura report`);
+        const h = Number(attr(l, "hits"));
+        const br = attr(l, "branch") === "true" ? conditionBits(attr(l, "condition-coverage")) : undefined;
+        addLine(file, n, {
+          hits: Number.isFinite(h) && h > 0 ? h : 0,
+          ...br ? { br } : {}
+        });
+      }
+    }
+  return { files, bases };
+}
+
+// src/coverage/lcov.ts
+function isLcov(text) {
+  return /^(?:TN|SF):/m.test(text.slice(0, 64 * 1024));
+}
+function readLcov(text) {
+  const files = new Map;
+  let file;
+  let branches = new Map;
+  let lines = 0;
+  const flush = () => {
+    if (!file)
+      return;
+    for (const [line, list] of branches) {
+      const br = list.slice(0, LIMITS.branchesPerLine).map(([, , taken]) => taken ? "1" : "0").join("");
+      const cur = file.get(line);
+      if (cur)
+        cur.br = orBranches(cur.br, br);
+      else
+        file.set(line, { hits: -1, br });
+    }
+    branches = new Map;
+  };
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith("SF:")) {
+      flush();
+      const name = line.slice(3).trim();
+      file = files.get(name);
+      if (!file) {
+        if (files.size >= LIMITS.files)
+          throw new Error(`more than ${LIMITS.files} files in an lcov report`);
+        file = new Map;
+        files.set(name, file);
+      }
+    } else if (line === "end_of_record") {
+      flush();
+      file = undefined;
+    } else if (!file) {
+      continue;
+    } else if (line.startsWith("DA:")) {
+      const [n, hits] = line.slice(3).split(",");
+      const ln = Number(n);
+      if (!Number.isInteger(ln) || ln < 1)
+        continue;
+      if (++lines > LIMITS.lines)
+        throw new Error(`more than ${LIMITS.lines} lines in an lcov report`);
+      const h = Number(hits);
+      addLine(file, ln, { hits: Number.isFinite(h) && h > 0 ? h : 0 });
+    } else if (line.startsWith("BRDA:")) {
+      const [n, block, branch, taken] = line.slice(5).split(",");
+      const ln = Number(n);
+      if (!Number.isInteger(ln) || ln < 1 || block === undefined)
+        continue;
+      const list = branches.get(ln) ?? [];
+      list.push([block, branch ?? "", taken !== "-" && Number(taken) > 0]);
+      branches.set(ln, list);
+    }
+  }
+  flush();
+  return { files, bases: [] };
+}
+
+// src/coverage/read.ts
+var MAX_BYTES2 = 512 * 1024 * 1024;
+function parseCoverageFormat(raw) {
+  const v = raw.trim().toLowerCase();
+  if (!v || v === "auto")
+    return;
+  if (COVERAGE_FORMAT_LIST.includes(v))
+    return v;
+  throw new Error(`Unknown coverage format ${JSON.stringify(raw)} (expected auto, ${COVERAGE_FORMAT_LIST.join(", ")})`);
+}
+function detectCoverage(body, name, forced) {
+  const trimmed = body.trimStart();
+  if (forced === "cobertura" || !forced && trimmed.startsWith("<")) {
+    if (!forced && !isCobertura(trimmed)) {
+      if (isJacoco(trimmed))
+        throw new Error(`${name}: JaCoCo XML isn't supported; have JaCoCo write Cobertura or lcov, or convert it first`);
+      throw new Error(`${name}: XML, but not a Cobertura <coverage> report`);
+    }
+    return { format: "cobertura", raw: readCobertura(body) };
+  }
+  if (forced === "lcov" || isLcov(trimmed))
+    return { format: "lcov", raw: readLcov(body) };
+  throw new Error(`${name}: not lcov or Cobertura; can't detect the coverage format`);
+}
+function resolveRaw(raw, workspace, exists = existsSync) {
+  const coverage = new Map;
+  let external = 0;
+  for (const [name, file] of raw.files) {
+    const rel = workspaceRelative(name, workspace, raw.bases, exists);
+    if (rel === undefined || rel.startsWith("../")) {
+      external++;
+      continue;
+    }
+    mergeCoverage(coverage, new Map([[rel, file]]));
+  }
+  if (!coverage.size && raw.files.size) {
+    const relativeNames = [...raw.files].filter(([n]) => !/^([a-zA-Z]:|[\\/])/.test(n));
+    if (relativeNames.length) {
+      for (const [name, file] of relativeNames)
+        mergeCoverage(coverage, new Map([[toPosix(name), file]]));
+      return {
+        coverage,
+        external: raw.files.size - relativeNames.length,
+        keptRelative: true
+      };
+    }
+  }
+  return { coverage, external, keptRelative: false };
+}
+async function readCoveragePaths(paths, workspace, forced) {
+  const out = { sources: [], coverage: new Map, warnings: [] };
+  for (const p of paths) {
+    const s = await stat2(p);
+    if (s.isDirectory())
+      continue;
+    if (s.size > MAX_BYTES2)
+      throw new Error(`${p} is ${s.size} bytes; refusing to parse more than ${MAX_BYTES2}`);
+    const body = (await readFile2(p, "utf8")).replace(/^﻿/, "");
+    const shown = toPosix(relative(workspace, p)) || p;
+    const { format, raw } = detectCoverage(body, shown, forced);
+    const r = resolveRaw(raw, workspace);
+    if (r.keptRelative)
+      out.warnings.push(`${shown}: no file resolved inside the workspace, so its relative names were kept as written`);
+    else if (raw.files.size && !r.coverage.size)
+      out.warnings.push(`${shown}: every file is outside the workspace (${toPosix(workspace)}); nothing kept`);
+    mergeCoverage(out.coverage, r.coverage);
+    out.sources.push({
+      format,
+      path: shown,
+      files: r.coverage.size,
+      external: r.external
+    });
+  }
   return out;
 }
 

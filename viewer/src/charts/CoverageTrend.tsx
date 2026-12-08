@@ -1,8 +1,9 @@
 import type { IndexEntry } from '../../../src/model.js';
-import { fmtDate, fmtPct, pctOf, shortSha, type Pair } from '../lib/format.js';
+import { fmtPct, pctOf, shortSha, type Pair } from '../lib/format.js';
 import { href, navigate } from '../lib/router.js';
 import { Time } from '../components/ui.js';
 import { ChartFrame, labelIndexes, type Pad } from './frame.js';
+import { timeLabels } from './ticks.js';
 import { anchor } from './TestsTrend.js';
 
 export interface Series {
@@ -150,7 +151,10 @@ export function CoverageTrend({
               y1={PAD.t + plotH}
               y2={PAD.t + plotH}
             />
-            {labelIndexes(runs.length, w - PAD.l - PAD.r).map(i => (
+            {timeLabels(
+              runs.map(r => r.time),
+              labelIndexes(runs.length, w - PAD.l - PAD.r),
+            ).map(([i, text]) => (
               <text
                 key={i}
                 className="tick"
@@ -158,7 +162,7 @@ export function CoverageTrend({
                 y={H - 6}
                 textAnchor={anchor(i, runs.length)}
               >
-                {fmtDate(runs[i]!.time)}
+                {text}
               </text>
             ))}
           </>
@@ -176,7 +180,7 @@ function Tip({ r, series, i }: { r: IndexEntry; series: Series[]; i: number }) {
         {r.branch && <span className="muted">{r.branch}</span>}
       </div>
       <div className="tip-time">
-        <Time iso={r.time} year={false} />
+        <Time iso={r.time} />
       </div>
       {series.map(s => {
         const v = s.values[i];

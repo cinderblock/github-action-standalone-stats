@@ -1,15 +1,17 @@
 import { Suspense, use, useMemo, useState } from 'react';
-import type { IndexEntry } from '../../../src/model.js';
+import type { IndexEntry, RunRecord, TestsIndex } from '../../../src/model.js';
 import { CoverageTrend, type Series } from '../charts/CoverageTrend.js';
 import { TestsTrend } from '../charts/TestsTrend.js';
 import { History } from '../components/History.js';
 import { RunsTable } from '../components/RunsTable.js';
-import { BranchPicker } from '../components/BranchPicker.js';
+import { BranchPicker, hasBranchChoice } from '../components/BranchPicker.js';
+import { Segmented } from '../components/controls.js';
 import {
   Empty,
   ErrorBoundary,
   Loading,
   Meter,
+  StatusIcon,
   Tile,
   Time,
 } from '../components/ui.js';
@@ -32,7 +34,8 @@ import {
   repoUrl,
   seriesNames,
 } from '../lib/runs.js';
-import { sortTests, testRows } from '../lib/tests.js';
+import { sortTests, testRows, type TestRow } from '../lib/tests.js';
+import { usePageTitle } from '../lib/title.js';
 
 const TREND_RUNS = 100;
 
@@ -43,23 +46,26 @@ export function Overview() {
   const branch = branchParam(route.query, main);
   const runs = onBranch(index.runs, branch);
   const last = runs.at(-1);
+  usePageTitle();
 
   if (!index.runs.length) return <Empty>No runs stored yet.</Empty>;
 
   return (
     <>
-      <div className="filters">
-        <BranchPicker
-          runs={index.runs}
-          value={branch}
-          onChange={b =>
-            navigate(
-              href([], { branch: b === main ? undefined : b || 'all' }),
-              true,
-            )
-          }
-        />
-      </div>
+      {hasBranchChoice(index.runs) && (
+        <div className="filters">
+          <BranchPicker
+            runs={index.runs}
+            value={branch}
+            onChange={b =>
+              navigate(
+                href([], { branch: b === main ? undefined : b || 'all' }),
+                true,
+              )
+            }
+          />
+        </div>
+      )}
       {!last ? (
         <Empty>No runs on this branch.</Empty>
       ) : (
@@ -72,24 +78,11 @@ export function Overview() {
           {runs.some(r => r.coverage) && (
             <CoverageSection runs={runs.slice(-TREND_RUNS)} />
           )}
-          <div className="two-col">
-            <section>
-              <h2>Latest failures</h2>
-              <ErrorBoundary resetKey={last.key}>
-                <Suspense fallback={<Loading />}>
-                  <Failures entry={last} />
-                </Suspense>
-              </ErrorBoundary>
-            </section>
-            <section>
-              <h2>Flakiest tests</h2>
-              <ErrorBoundary>
-                <Suspense fallback={<Loading />}>
-                  <Flaky />
-                </Suspense>
-              </ErrorBoundary>
-            </section>
-          </div>
+          <ErrorBoundary resetKey={last.key}>
+            <Suspense fallback={<Loading />}>
+              <Problems entry={last} />
+            </Suspense>
+          </ErrorBoundary>
           <section>
             <h2>
               Recent runs{' '}
@@ -180,7 +173,7 @@ function Latest({
                 }
               />
             )}
-            {c.p && (
+            {c.p && c.p[1] > 0 && (
               <Tile
                 label="Patch"
                 value={fmtPct(pctOf(c.p), 2)}
@@ -244,36 +237,30 @@ function CoverageSection({ runs }: { runs: IndexEntry[] }) {
           Browse files →
         </a>
       </h2>
-      <div
-        className="segmented"
-        role="radiogroup"
-        aria-label="Coverage breakdown"
-      >
-        {(
-          [
-            ['total', 'Total'],
-            ...(flags.length > 1 ? [['f', 'By flag']] : []),
-            ...(comps.length > 1 ? [['c', 'By component']] : []),
-          ] as [Breakdown, string][]
-        ).map(([k, label]) => (
-          <button
-            key={k}
-            role="radio"
-            aria-checked={by === k}
-            className={by === k ? 'on' : ''}
-            onClick={() => setBy(k)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      {(flags.length > 1 || comps.length > 1) && (
+        <Segmented<Breakdown>
+          label="Coverage breakdown"
+          hideLabel
+          options={[
+            { id: 'total', label: 'Total' },
+            ...(flags.length > 1
+              ? [{ id: 'f' as const, label: 'By flag' }]
+              : []),
+            ...(comps.length > 1
+              ? [{ id: 'c' as const, label: 'By component' }]
+              : []),
+          ]}
+          value={by}
+          onChange={setBy}
+        />
+      )}
       <CoverageTrend runs={covRuns} series={series} />
       {rows.length > 0 && (
         <div className="scroll">
           <table>
             <thead>
               <tr>
-                <th />
+                <th>Kind</th>
                 <th>Name</th>
                 <th className="n">Lines</th>
                 <th className="n">Covered</th>
@@ -308,8 +295,37 @@ function CoverageSection({ runs }: { runs: IndexEntry[] }) {
   );
 }
 
-function Failures({ entry }: { entry: IndexEntry }) {
+/** Latest failures and flakiest tests side by side, or one line when
+ *  there are neither. */
+function Problems({ entry }: { entry: IndexEntry }) {
   const rec = use(getRun(entry.path));
+  const tests = use(getTests());
+  const flaky = sortTests(testRows(tests), 'flaky')
+    .filter(r => r.flips >= 2)
+    .slice(0, 8);
+  if (!rec.tests.failures.length && !flaky.length)
+    return (
+      <p className="all-clear">
+        <StatusIcon status="good" /> No failures in the latest run, and no test
+        flipped between passing and failing in the last{' '}
+        {plural(tests.runs.length, 'run')}.
+      </p>
+    );
+  return (
+    <div className="two-col">
+      <section>
+        <h2>Latest failures</h2>
+        <Failures rec={rec} entry={entry} />
+      </section>
+      <section>
+        <h2>Flakiest tests</h2>
+        <Flaky rows={flaky} tests={tests} />
+      </section>
+    </div>
+  );
+}
+
+function Failures({ rec, entry }: { rec: RunRecord; entry: IndexEntry }) {
   const labels = new Map(rec.uploads.map(u => [u.key, u.label]));
   const f = rec.tests.failures;
   if (!f.length) return <Empty>None in the latest run.</Empty>;
@@ -332,16 +348,12 @@ function Failures({ entry }: { entry: IndexEntry }) {
   );
 }
 
-function Flaky() {
-  const tests = use(getTests());
-  const rows = sortTests(testRows(tests), 'flaky')
-    .filter(r => r.flips >= 2)
-    .slice(0, 8);
+function Flaky({ rows, tests }: { rows: TestRow[]; tests: TestsIndex }) {
   if (!rows.length)
     return (
       <Empty>
         No test flipped between passing and failing in the last{' '}
-        {tests.runs.length} runs.
+        {plural(tests.runs.length, 'run')}.
       </Empty>
     );
   return (

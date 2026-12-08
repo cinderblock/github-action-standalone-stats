@@ -164,7 +164,7 @@ describe('thresholds', () => {
       ['flag Nope', undefined],
     ]);
     expect(r[0]!.text).toBe('79.50% (min 80%)');
-    expect(r[2]!.text).toBe('−1.50 pts vs baseline (max drop 1)');
+    expect(r[2]!.text).toBe('−1.50 pts vs baseline (max drop 1 pts)');
     // A drop of exactly the limit passes; no patch and no baseline skip.
     const ok = evaluate(rules.slice(0, 3), coverage(800), coverage(810));
     expect(ok.map(x => x.ok)).toEqual([true, undefined, true]);
@@ -172,7 +172,7 @@ describe('thresholds', () => {
       'no baseline',
     );
     expect(ok[1]!.text).toBe('no diff');
-    expect(ok[2]!.text).toBe('−1.00 pts vs baseline (max drop 1)');
+    expect(ok[2]!.text).toBe('−1.00 pts vs baseline (max drop 1 pts)');
     const same = evaluate(
       rules.slice(1, 3),
       coverage(800, [0, 0]),
@@ -180,7 +180,7 @@ describe('thresholds', () => {
     );
     expect(same.map(x => x.text)).toEqual([
       'no coverable lines changed',
-      '±0 pts vs baseline (max drop 1)',
+      '±0 pts vs baseline (max drop 1 pts)',
     ]);
   });
 
@@ -194,7 +194,7 @@ describe('thresholds', () => {
         context: 'standalone-stats/coverage',
         state: 'success',
         description:
-          'total 85.00% (min 80%); drop −0.10 pts vs baseline (max drop 5)',
+          'total 85.00% (min 80%); drop −0.10 pts vs baseline (max drop 5 pts)',
       },
       {
         context: 'standalone-stats/patch',
@@ -282,14 +282,52 @@ describe('comment', () => {
       '❌ **1** failing · **1** passed of 2 tests (4 results across 2 jobs)',
     );
     expect(body).toContain('**1 new failure**');
-    expect(body).toContain('**Coverage 84.00%** (−1.00 pts)');
-    expect(body).toContain('**Patch 75.00%** (3/4 changed lines ran)');
+    expect(body).toContain('| | Now | vs `bbbbbbb` |');
+    expect(body).toContain('| Coverage | **84.00%** | −1.00 pts |');
+    expect(body).toContain(
+      '| Patch | **75.00%** (3/4 changed lines ran) | — |',
+    );
     expect(body).toContain('Changed files with uncovered lines (1)');
     expect(body).toContain('Coverage by component and flag');
     // The message can't close its fence (and code doesn't ping anyone).
     expect(body).toContain('  ````\n  expected 1\n  ```\n  @someone\n  ````');
-    expect(body).toContain('| Linux | 84.00% (840/1000) | −1.00 pts |');
-    expect(body).toContain('[Dashboard](https://o.github.io/r/stats/)');
+    expect(body).toContain('| Linux | 84.00% (840/1000) | −1.00 pts | 3 |');
+    // No branch data anywhere: no column of "n/a".
+    expect(body).not.toContain('Branches');
+    // Not stored, so there's no run page to link yet.
+    expect(body).toContain('[Dashboard](https://o.github.io/r/stats/) ·');
+    expect(body).not.toContain('[Coverage]');
+  });
+
+  it('links a stored run straight to its pages', () => {
+    const p = pair(
+      { tests: green, cov: coverage(860) },
+      { tests: green, cov: coverage(850) },
+    );
+    const r = report(p, [], { recorded: true });
+    r.run.coverage = { ...r.run.coverage!, detail: 'detail/x.json' };
+    const body = renderComment(r);
+    const key = encodeURIComponent(r.run.key);
+    expect(body).toContain(
+      `[Dashboard](https://o.github.io/r/stats/#/runs/${key})`,
+    );
+    expect(body).toContain(
+      `[Coverage](https://o.github.io/r/stats/#/coverage/${key})`,
+    );
+  });
+
+  it('folds thresholds that all passed into one line', () => {
+    const p = pair(
+      { tests: green, cov: coverage(860, [3, 4]) },
+      { tests: green, cov: coverage(850) },
+    );
+    const many = renderComment(
+      report(p, parseThresholds('total: 80\npatch: 60\ndrop: 2')),
+    );
+    expect(many).not.toContain('**Thresholds:**');
+    expect(many).toContain('✅ All 3 thresholds met.');
+    const one = renderComment(report(p, parseThresholds('total: 80')));
+    expect(one).toContain('✅ Threshold met: total 86.00% (min 80%).');
   });
 
   it('says an all-green run once', () => {
@@ -298,7 +336,10 @@ describe('comment', () => {
       { tests: green, cov: coverage(850) },
     );
     const body = renderComment(report(p));
-    expect(body).toContain('✅ **2** tests passed (4 results across 2 jobs)');
+    expect(body).toContain(
+      '| Tests | ✅ **2** passed (4 results across 2 jobs) | no new failures |',
+    );
+    expect(body).toContain('| Coverage | **86.00%** | +1.00 pts |');
     expect(body).toContain('<summary>Coverage by component and flag</summary>');
   });
 

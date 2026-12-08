@@ -446,8 +446,15 @@ export function renderComment(r: Report, rules: Rule[] = r.rules): string {
   const c = r.comparison;
   const short = r.run.sha.slice(0, 7);
   const baseRef = c?.baseSha ? code(c.baseSha.slice(0, 7)) : '';
+  // Deep links once this run is stored; the dashboard's front page if not.
+  const key = encodeURIComponent(r.run.key);
   const links = [
-    r.siteUrl ? `[Dashboard](${r.siteUrl})` : '',
+    r.siteUrl
+      ? `[Dashboard](${r.siteUrl}${r.recorded ? `#/runs/${key}` : ''})`
+      : '',
+    r.siteUrl && r.recorded && r.run.coverage?.detail
+      ? `[Coverage](${r.siteUrl}#/coverage/${key})`
+      : '',
     r.runUrl ? `[Run](${r.runUrl})` : '',
   ].filter(Boolean);
   const head = marker(r);
@@ -468,9 +475,15 @@ export function renderComment(r: Report, rules: Rule[] = r.rules): string {
     `### ${ok ? '✅' : '❌'} Standalone Stats for ${code(short)}`,
     '',
   ];
-  const thr = thresholdLine(results);
-  if (thr) out.push(thr, '');
+  // Failed thresholds lead; when every one passed, one short line follows
+  // the table instead.
+  const measured = results.filter(x => x.ok !== undefined);
+  const allMet =
+    results.length > 0 && measured.length === results.length && !failing;
+  if (results.length && !allMet) out.push(thresholdLine(results), '');
 
+  // One row per measure: what it is now, and how it moved.
+  const rows: [string, string, string][] = [];
   if (t.total) {
     const jobs = r.run.uploads.length;
     const runs = r.run.tests.totals.total;
@@ -479,11 +492,9 @@ export function renderComment(r: Report, rules: Rule[] = r.rules): string {
         ? ` (${runs} results across ${plural(jobs, 'job')})`
         : '';
     const flaky = r.run.tests.flaky ? ` · ⚠️ ${r.run.tests.flaky} flaky` : '';
+    let now: string;
     if (t.passed === t.total)
-      out.push(
-        `✅ **${t.passed}** ${t.passed === 1 ? 'test' : 'tests'} passed${across}${flaky}`,
-        '',
-      );
+      now = `✅ **${t.passed}** passed${across}${flaky}`;
     else {
       const parts = [
         bad ? `**${bad}** failing` : '',
@@ -491,36 +502,56 @@ export function renderComment(r: Report, rules: Rule[] = r.rules): string {
         t.skipped ? `${t.skipped} skipped` : '',
         t.other ? `${t.other} other` : '',
       ].filter(Boolean);
-      out.push(
-        `${bad ? '❌' : '✅'} ${parts.join(' · ')} of ${plural(t.total, 'test')}${across}${flaky}`,
-        '',
-      );
+      now = `${bad ? '❌' : '✅'} ${parts.join(' · ')} of ${plural(t.total, 'test')}${across}${flaky}`;
     }
-    if (c) {
-      const bits = [
-        c.newFailures.length
-          ? `**${plural(c.newFailures.length, 'new failure')}**`
-          : 'no new failures',
-        c.fixed.length ? `${c.fixed.length} fixed` : '',
-        c.stillFailing.length ? `${c.stillFailing.length} still failing` : '',
-      ].filter(Boolean);
-      out.push(`Compared with ${baseRef}: ${bits.join(', ')}.`, '');
-    }
+    const change = c
+      ? [
+          c.newFailures.length
+            ? `**${plural(c.newFailures.length, 'new failure')}**`
+            : 'no new failures',
+          c.fixed.length ? `${c.fixed.length} fixed` : '',
+          c.stillFailing.length ? `${c.stillFailing.length} still failing` : '',
+        ]
+          .filter(Boolean)
+          .join(', ')
+      : '';
+    rows.push(['Tests', now, change]);
   }
-
   const cov = r.run.coverage;
   if (cov) {
-    const d = deltaPct(cov.totals.lines, c?.baseCoverage?.totals.lines);
-    const bits = [
-      `**Coverage ${formatPct(cov.totals.lines)}**${d ? ` (${d})` : ''}`,
-      cov.patch
-        ? cov.patch.total
-          ? `**Patch ${formatPct(cov.patch)}** (${cov.patch.hit}/${cov.patch.total} changed lines ran${cov.patch.partial ? ', diff incomplete' : ''})`
-          : 'no coverable lines changed'
-        : '',
-    ].filter(Boolean);
-    out.push(bits.join(' · '), '');
+    rows.push([
+      'Coverage',
+      `**${formatPct(cov.totals.lines)}**`,
+      deltaPct(cov.totals.lines, c?.baseCoverage?.totals.lines),
+    ]);
+    if (cov.patch)
+      rows.push([
+        'Patch',
+        cov.patch.total
+          ? `**${formatPct(cov.patch)}** (${cov.patch.hit}/${cov.patch.total} changed lines ran${cov.patch.partial ? ', diff incomplete' : ''})`
+          : 'no coverable lines changed',
+        '',
+      ]);
   }
+  if (rows.length) {
+    const vs = c ? ` vs ${baseRef} |` : '';
+    out.push(
+      `| | Now |${vs}`,
+      `| --- | --- |${c ? ' --- |' : ''}`,
+      ...rows.map(
+        ([name, now, change]) =>
+          `| ${name} | ${now} |${c ? ` ${change || '—'} |` : ''}`,
+      ),
+      '',
+    );
+  }
+  if (allMet)
+    out.push(
+      results.length === 1
+        ? `✅ Threshold met: ${md(results[0]!.label)} ${results[0]!.text}.`
+        : `✅ All ${results.length} thresholds met.`,
+      '',
+    );
 
   const details: string[] = [];
   if (c?.newFailures.length) details.push(list('New failures', c.newFailures));
@@ -556,7 +587,7 @@ export function renderComment(r: Report, rules: Rule[] = r.rules): string {
   if (r.run.uploads.length > 1 && t.total) {
     const rows = r.run.uploads.map(u => {
       const f = u.tests.failed + u.tests.errored;
-      return `| ${md(u.label)} | ${u.tests.passed} | ${f ? `**${f}**` : 0} | ${u.tests.skipped} | ${formatDuration(u.tests.durationMs)} | ${u.coverage ? formatPct(u.coverage.lines) : ''} |`;
+      return `| ${md(u.label)} | ${u.tests.passed} | ${f ? `**${f}**` : 0} | ${u.tests.skipped} | ${formatDuration(u.tests.durationMs)} | ${u.coverage ? formatPct(u.coverage.lines) : '—'} |`;
     });
     details.push(
       `<details><summary>${plural(r.run.uploads.length, 'job')}</summary>\n\n| Job | Passed | Failed | Skipped | Time | Lines |\n| --- | ---: | ---: | ---: | ---: | ---: |\n${rows.join('\n')}\n\n</details>\n`,

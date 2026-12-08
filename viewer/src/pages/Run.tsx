@@ -2,9 +2,11 @@ import { use } from 'react';
 import type { CovTotals } from '../../../src/coverage/model.js';
 import type { IndexEntry, RunCoverage, RunRecord } from '../../../src/model.js';
 import {
+  Crumbs,
   Details,
   Empty,
   Meter,
+  Na,
   StatusIcon,
   Tile,
   Time,
@@ -21,6 +23,7 @@ import {
 } from '../lib/format.js';
 import { href } from '../lib/router.js';
 import { mainBranch, previousOnBranch, repoUrl } from '../lib/runs.js';
+import { usePageTitle } from '../lib/title.js';
 
 /** The run this one is compared with: the previous run on its branch, or
  *  for a PR, the newest main-branch run before it. */
@@ -37,8 +40,12 @@ function baselineOf(runs: IndexEntry[], entry: IndexEntry) {
 
 export function Run({ runKey }: { runKey: string }) {
   const index = use(getIndex());
-  const entry = index.runs.find(r => r.key === runKey);
+  const at = index.runs.findIndex(r => r.key === runKey);
+  const entry = index.runs[at];
+  usePageTitle(entry ? `Run ${shortSha(entry.sha)}` : 'Run');
   if (!entry) return <Empty>Run {runKey} isn’t stored.</Empty>;
+  const older = index.runs[at - 1];
+  const newer = index.runs[at + 1];
   const rec = use(getRun(entry.path));
   const base = baselineOf(index.runs, entry);
   const repo = repoUrl(index);
@@ -47,13 +54,42 @@ export function Run({ runKey }: { runKey: string }) {
   const c = rec.coverage;
   const vs = (a: { hit: number; total: number }, b?: [number, number]) => {
     const d = fmtDelta(pctOf(a), pctOf(b));
-    return d && base
-      ? `${d} pts vs ${shortSha(base.sha)}`
-      : `${fmtInt(a.hit)} of ${fmtInt(a.total)}`;
+    return d && base ? (
+      <>
+        {d} pts vs{' '}
+        <a href={href(['runs', base.key])}>
+          <code>{shortSha(base.sha)}</code>
+        </a>
+      </>
+    ) : (
+      `${fmtInt(a.hit)} of ${fmtInt(a.total)}`
+    );
   };
+  const skipped = t.skipped + t.other;
 
   return (
     <>
+      <div className="run-nav">
+        <Crumbs
+          label="Location"
+          steps={[
+            { text: 'Runs', href: href(['runs']) },
+            { text: `${rec.run.workflow} #${rec.run.number}` },
+          ]}
+        />
+        <nav className="pager" aria-label="Neighboring runs">
+          {older ? (
+            <a href={href(['runs', older.key])}>← Older</a>
+          ) : (
+            <span className="muted">← Older</span>
+          )}
+          {newer ? (
+            <a href={href(['runs', newer.key])}>Newer →</a>
+          ) : (
+            <span className="muted">Newer →</span>
+          )}
+        </nav>
+      </div>
       <h1 className="page-title">
         {rec.run.workflow} #{rec.run.number}
         {rec.run.attempt > 1 && (
@@ -79,14 +115,13 @@ export function Run({ runKey }: { runKey: string }) {
           label="Failing"
           value={fmtInt(bad)}
           status={bad ? 'bad' : 'good'}
-          note={`${fmtInt(t.passed)} passed`}
+          note={`${fmtInt(t.passed)} passed${skipped ? `, ${fmtInt(skipped)} skipped` : ''}`}
         />
         <Tile
           label="Tests"
           value={fmtInt(rec.tests.unique)}
           note={`${plural(t.total, 'result')}, ${plural(rec.uploads.length, 'job')}`}
         />
-        <Tile label="Skipped" value={fmtInt(t.skipped + t.other)} />
         <Tile
           label="Flaky"
           value={fmtInt(rec.tests.flaky)}
@@ -111,15 +146,11 @@ export function Run({ runKey }: { runKey: string }) {
             note={vs(c.totals.branches, base?.coverage?.b)}
           />
         )}
-        {c?.patch && (
+        {c?.patch && c.patch.total > 0 && (
           <Tile
             label="Patch"
-            value={c.patch.total ? fmtPct(pctOf(c.patch), 2) : 'n/a'}
-            note={
-              c.patch.total
-                ? `${fmtInt(c.patch.hit)} of ${fmtInt(c.patch.total)} changed lines ran`
-                : 'no coverable lines changed'
-            }
+            value={fmtPct(pctOf(c.patch), 2)}
+            note={`${fmtInt(c.patch.hit)} of ${fmtInt(c.patch.total)} changed lines ran`}
           />
         )}
       </div>
@@ -190,7 +221,7 @@ function Jobs({ rec }: { rec: RunRecord }) {
                     {u.coverage ? (
                       <Meter r={u.coverage.lines} digits={2} />
                     ) : (
-                      ''
+                      <Na />
                     )}
                   </td>
                 )}
@@ -251,6 +282,7 @@ function Breakdown({
 }) {
   const names = Object.keys(cur).sort((a, b) => a.localeCompare(b));
   if (!names.length) return null;
+  const br = names.some(n => cur[n]!.branches.total > 0);
   return (
     <div className="scroll">
       <table>
@@ -259,7 +291,7 @@ function Breakdown({
             <th>{title}</th>
             <th className="n">Lines</th>
             {base && <th className="n">Change (pts)</th>}
-            <th className="n">Branches</th>
+            {br && <th className="n">Branches</th>}
             <th className="n">Files</th>
           </tr>
         </thead>
@@ -278,12 +310,14 @@ function Breakdown({
                 </td>
                 {base && (
                   <td className="n">
-                    {b ? fmtDelta(pctOf(v.lines), pctOf(b)) || '' : 'new'}
+                    {b ? fmtDelta(pctOf(v.lines), pctOf(b)) || <Na /> : 'new'}
                   </td>
                 )}
-                <td className="n">
-                  {v.branches.total ? fmtPct(pctOf(v.branches), 2) : 'n/a'}
-                </td>
+                {br && (
+                  <td className="n">
+                    {v.branches.total ? fmtPct(pctOf(v.branches), 2) : <Na />}
+                  </td>
+                )}
                 <td className="n">{fmtInt(v.files)}</td>
               </tr>
             );

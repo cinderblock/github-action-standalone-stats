@@ -19,7 +19,7 @@ import {
   pct,
   encodeCoverage,
   decodeCoverage
-} from "../chunks/main-thpahjqj.js";
+} from "../chunks/main-6ay8634g.js";
 import {
   parseCoverageFormat,
   parseMatrix,
@@ -33,7 +33,7 @@ import {
   DEFAULT_PREFIX,
   downloadUploads,
   dedupe
-} from "../chunks/main-sb4zn0b1.js";
+} from "../chunks/main-0tzmg3wh.js";
 import {
   patchCoverage,
   parseRepo,
@@ -53,7 +53,7 @@ import {
   upsertComment,
   postStatuses,
   uploadReport
-} from "../chunks/main-m3ypdfcm.js";
+} from "../chunks/main-1tk6jafb.js";
 
 // src/publish/main.ts
 import { cp as cp2, mkdir as mkdir2, rm as rm3, writeFile as writeFile2 } from "node:fs/promises";
@@ -686,9 +686,9 @@ function textWidth(s) {
 var escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 var COLORS = {
   green: "#2e7d32",
-  yellowgreen: "#7cb342",
-  yellow: "#c79a00",
-  orange: "#e65100",
+  yellowgreen: "#4d7c0f",
+  yellow: "#946b00",
+  orange: "#c2410c",
   red: "#c62828",
   grey: "#6e6e6e"
 };

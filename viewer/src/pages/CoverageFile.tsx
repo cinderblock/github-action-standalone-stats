@@ -1,6 +1,6 @@
 import { Suspense, use, useMemo } from 'react';
 import { fileTotals } from '../../../src/coverage/model.js';
-import { Empty, Loading, Meter } from '../components/ui.js';
+import { Crumbs, Empty, Loading, Meter } from '../components/ui.js';
 import {
   lineViews,
   missRanges,
@@ -24,7 +24,7 @@ export function CoverageFile({
   sha,
   path,
   cov,
-  back,
+  dirHref,
 }: {
   repo: string;
   /** Repo web URL, for the "on GitHub" link. */
@@ -32,25 +32,34 @@ export function CoverageFile({
   sha: string;
   path: string;
   cov: Coverage;
-  back: string;
+  /** Link to a directory's listing (`''` is the root). */
+  dirHref: (dir: string) => string;
 }) {
   const file = cov.get(path);
+  const segs = path.split('/');
   if (!file)
     return (
       <Empty>
         No coverage for <code>{path}</code> with these flags.{' '}
-        <a href={back}>Back</a>
+        <a href={dirHref(segs.slice(0, -1).join('/'))}>Back</a>
       </Empty>
     );
   const t = fileTotals(file);
   return (
     <section>
-      <nav className="crumbs">
-        <a href={back}>← Directory</a>
-      </nav>
+      <Crumbs
+        label="Directory"
+        steps={[
+          { text: 'All files', href: dirHref('') },
+          ...segs.map((seg, i) => ({
+            text: seg,
+            href: dirHref(segs.slice(0, i + 1).join('/')),
+          })),
+        ]}
+      />
       <h2 className="path">{path}</h2>
       <p className="muted">
-        <Meter r={t.lines} digits={2} /> {fmtInt(t.lines.hit)} of{' '}
+        <Meter r={t.lines} digits={2} /> · {fmtInt(t.lines.hit)} of{' '}
         {fmtInt(t.lines.total)} lines
         {t.branches.total > 0 && (
           <>

@@ -7,9 +7,18 @@ import {
   listDir,
   mergeDetail,
   missRanges,
+  sortEntries,
   totalsByFile,
 } from '../viewer/src/lib/coverage.js';
-import { fmtDelta, fmtPct, pctOf } from '../viewer/src/lib/format.js';
+import { timeLabels } from '../viewer/src/charts/ticks.js';
+import {
+  fmtDate,
+  fmtDelta,
+  fmtLocal,
+  fmtPct,
+  fmtUtc,
+  pctOf,
+} from '../viewer/src/lib/format.js';
 import { href } from '../viewer/src/lib/router.js';
 import {
   branchParam,
@@ -189,5 +198,68 @@ describe('viewer format and routes', () => {
     expect(href(['test'], { id: 'suite › a/b' })).toBe(
       '#/test?id=suite+%E2%80%BA+a%2Fb',
     );
+  });
+});
+
+describe('viewer dates, axes and tree order', () => {
+  // Fixed zone, so local dates are known: PST is UTC−8 in November.
+  process.env.TZ = 'America/Los_Angeles';
+
+  it('formats dates as YYYY-MM-DD, local first, UTC dated when it differs', () => {
+    expect(fmtDate('2026-11-11T00:40:00Z')).toBe('2026-11-10');
+    expect(fmtLocal('2026-11-11T00:40:00Z')).toMatch(
+      /^2026-11-10 4:40\sPM PST$/,
+    );
+    expect(fmtUtc('2026-11-11T00:40:00Z')).toBe('2026-11-11 00:40Z');
+    expect(fmtUtc('2026-11-10T20:40:00Z')).toBe('20:40Z');
+  });
+
+  it('labels the axis with a date only where the day changes', () => {
+    const times = [
+      '2026-11-08T20:00:00Z',
+      '2026-11-10T18:00:00Z',
+      '2026-11-10T21:30:00Z',
+      '2026-11-11T00:40:00Z',
+    ];
+    expect(timeLabels(times, [0, 1, 2, 3]).map(([, t]) => t)).toEqual([
+      '2026-11-08',
+      '2026-11-10',
+      expect.stringMatching(/^1:30\sPM$/),
+      expect.stringMatching(/^4:40\sPM$/),
+    ]);
+  });
+
+  it('sorts a listing by lowest coverage or most missed', () => {
+    const c = cov({
+      'a.ts': [
+        [1, 1],
+        [2, 0],
+      ],
+      'b.ts': [
+        [1, 0],
+        [2, 0],
+        [3, 1],
+        [4, 1],
+        [5, 1],
+        [6, 1],
+      ],
+      'c.ts': [[1, 1]],
+    });
+    const list = listDir(c, totalsByFile(c), '');
+    expect(sortEntries(list, 'name').map(e => e.name)).toEqual([
+      'a.ts',
+      'b.ts',
+      'c.ts',
+    ]);
+    expect(sortEntries(list, 'lowest').map(e => e.name)).toEqual([
+      'a.ts',
+      'b.ts',
+      'c.ts',
+    ]);
+    expect(sortEntries(list, 'missed').map(e => e.name)).toEqual([
+      'b.ts',
+      'a.ts',
+      'c.ts',
+    ]);
   });
 });

@@ -1,9 +1,10 @@
 import type { IndexEntry } from '../../../src/model.js';
-import { fmtDate, fmtDuration, fmtInt, shortSha } from '../lib/format.js';
+import { fmtDuration, fmtInt, shortSha } from '../lib/format.js';
 import { href, navigate } from '../lib/router.js';
 import { failing } from '../lib/runs.js';
 import { Time } from '../components/ui.js';
 import { ChartFrame, labelIndexes, niceMax, type Pad } from './frame.js';
+import { timeLabels } from './ticks.js';
 
 const PAD: Pad = { t: 8, r: 8, b: 22, l: 40 };
 const H = 180;
@@ -34,6 +35,7 @@ export function TestsTrend({ runs }: { runs: IndexEntry[] }) {
           <i className="key fill-skip" />
           Skipped
         </span>
+        <span className="muted">Results per run, summed across jobs</span>
       </div>
       <ChartFrame
         height={H}
@@ -91,21 +93,26 @@ export function TestsTrend({ runs }: { runs: IndexEntry[] }) {
                   <g key={r.key} className="mark">
                     {segs.map(([cls, v]) => {
                       if (!v) return null;
-                      const h = y(v);
-                      top -= h;
-                      // 2px surface gap between stacked segments.
+                      // 2px surface gap between stacked segments; a nonzero
+                      // segment is at least 3px, so 1 skip in 300 still shows.
                       const gap = first ? 0 : 2;
+                      const h = Math.max(3 + gap, y(v));
+                      top -= h;
                       first = false;
+                      const box = {
+                        x,
+                        y: top,
+                        width: barW,
+                        height: h - gap,
+                        rx: Math.min(2, barW / 4),
+                      };
                       return (
-                        <rect
-                          key={cls}
-                          className={`fill-${cls}`}
-                          x={x}
-                          y={top}
-                          width={barW}
-                          height={Math.max(1, h - gap)}
-                          rx={Math.min(2, barW / 4)}
-                        />
+                        <g key={cls}>
+                          <rect className={`fill-${cls}`} {...box} />
+                          {cls === 'fail' && (
+                            <rect className="hatch" {...box} />
+                          )}
+                        </g>
                       );
                     })}
                   </g>
@@ -118,7 +125,10 @@ export function TestsTrend({ runs }: { runs: IndexEntry[] }) {
                 y1={PAD.t + plotH}
                 y2={PAD.t + plotH}
               />
-              {labelIndexes(runs.length, w - PAD.l - PAD.r).map(i => (
+              {timeLabels(
+                runs.map(r => r.time),
+                labelIndexes(runs.length, w - PAD.l - PAD.r),
+              ).map(([i, text]) => (
                 <text
                   key={i}
                   className="tick"
@@ -126,7 +136,7 @@ export function TestsTrend({ runs }: { runs: IndexEntry[] }) {
                   y={H - 6}
                   textAnchor={anchor(i, runs.length)}
                 >
-                  {fmtDate(runs[i]!.time)}
+                  {text}
                 </text>
               ))}
             </>
@@ -147,7 +157,7 @@ function Tip({ r }: { r: IndexEntry }) {
         {r.branch && <span className="muted">{r.branch}</span>}
       </div>
       <div className="tip-time">
-        <Time iso={r.time} year={false} />
+        <Time iso={r.time} />
       </div>
       <div className="tip-row">
         <i className="line-key fill-pass" />

@@ -1,8 +1,10 @@
-import { Suspense, use, useEffect } from 'react';
+import { Suspense, use, useEffect, useRef } from 'react';
+import { Segmented } from './components/controls.js';
 import { ErrorBoundary, Loading } from './components/ui.js';
 import { getIndex } from './lib/data.js';
 import { href, useRoute } from './lib/router.js';
 import { repoUrl } from './lib/runs.js';
+import { setTheme, useTheme, type Theme } from './lib/theme.js';
 import { Coverage } from './pages/Coverage.js';
 import { Overview } from './pages/Overview.js';
 import { Run } from './pages/Run.js';
@@ -22,6 +24,7 @@ export function App() {
   const [top = ''] = route.parts;
   const section = top === 'test' ? 'tests' : top;
   const routeKey = location.hash;
+  const main = useRef<HTMLElement>(null);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -29,6 +32,10 @@ export function App() {
 
   return (
     <>
+      {/* A button, not an in-page link: `#main` would be read as a route. */}
+      <button className="skip" onClick={() => main.current?.focus()}>
+        Skip to content
+      </button>
       <header className="top">
         <div className="top-inner">
           <ErrorBoundary>
@@ -49,7 +56,7 @@ export function App() {
           </nav>
         </div>
       </header>
-      <main>
+      <main id="main" ref={main} tabIndex={-1}>
         <ErrorBoundary resetKey={routeKey}>
           <Suspense fallback={<Loading />}>
             <Page parts={route.parts} query={route.query} />
@@ -57,24 +64,70 @@ export function App() {
         </ErrorBoundary>
       </main>
       <footer className="foot muted small">
-        <a href="https://github.com/cinderblock/github-action-standalone-stats">
-          standalone-stats
-        </a>{' '}
-        · <a href="data/index.json">raw data</a>
+        <ErrorBoundary>
+          <Suspense fallback={null}>
+            <RepoLink />
+          </Suspense>
+        </ErrorBoundary>
+        <span>
+          Made by{' '}
+          <a href="https://github.com/cinderblock/github-action-standalone-stats">
+            standalone-stats
+          </a>{' '}
+          · <a href="data/index.json">raw data</a>
+        </span>
+        <ThemePicker />
       </footer>
+      {/* Shared chart patterns: failing segments are hatched, so they
+          differ from passing by more than hue. */}
+      <svg className="defs" aria-hidden="true" focusable="false">
+        <defs>
+          <pattern
+            id="ss-hatch"
+            width="6"
+            height="6"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <line x1="0" y1="0" x2="0" y2="6" />
+          </pattern>
+        </defs>
+      </svg>
     </>
   );
 }
 
 function Brand() {
   const index = use(getIndex());
-  useEffect(() => {
-    document.title = `${index.repo} · stats`;
-  }, [index.repo]);
   return (
-    <a className="brand" href={repoUrl(index)}>
+    <a className="brand" href="#/">
       {index.repo}
     </a>
+  );
+}
+
+function RepoLink() {
+  const index = use(getIndex());
+  return (
+    <span>
+      <a href={repoUrl(index)}>{index.repo} on GitHub</a>
+    </span>
+  );
+}
+
+function ThemePicker() {
+  const theme = useTheme();
+  return (
+    <Segmented<Theme>
+      label="Theme"
+      options={[
+        { id: 'auto', label: 'Auto' },
+        { id: 'light', label: 'Light' },
+        { id: 'dark', label: 'Dark' },
+      ]}
+      value={theme}
+      onChange={setTheme}
+    />
   );
 }
 

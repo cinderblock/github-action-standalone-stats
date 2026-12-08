@@ -1,7 +1,10 @@
 import type { IndexEntry } from '../../../src/model.js';
 import { branches } from '../lib/runs.js';
+import { Choice } from './controls.js';
 
-/** Branch filter: `''` is every branch. */
+const ALL = '\u0000all';
+
+/** Branch filter: `''` is every branch. Nothing to pick with one branch. */
 export function BranchPicker({
   runs,
   value,
@@ -12,18 +15,20 @@ export function BranchPicker({
   onChange: (branch: string) => void;
 }) {
   const names = branches(runs);
-  if (names.length < 2 && value === (names[0] ?? '')) return null;
+  if (names.length < 2) return null;
   return (
-    <label className="field">
-      <span>Branch</span>
-      <select value={value} onChange={e => onChange(e.target.value)}>
-        <option value="">All branches</option>
-        {names.map(b => (
-          <option key={b} value={b}>
-            {b}
-          </option>
-        ))}
-      </select>
-    </label>
+    <Choice
+      label="Branch"
+      options={[
+        { id: ALL, label: 'All branches' },
+        ...names.map(b => ({ id: b, label: b })),
+      ]}
+      value={value || ALL}
+      onChange={b => onChange(b === ALL ? '' : b)}
+    />
   );
 }
+
+/** Whether `BranchPicker` would show anything. */
+export const hasBranchChoice = (runs: IndexEntry[]) =>
+  branches(runs).length > 1;
