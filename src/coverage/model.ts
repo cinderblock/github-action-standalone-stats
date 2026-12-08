@@ -70,7 +70,10 @@ export function orBranches(a: string | undefined, b: string | undefined) {
 export function addLine(file: FileCov, line: number, cov: LineCov): void {
   const cur = file.get(line);
   if (!cur) {
-    file.set(line, cov.br ? { hits: cov.hits, br: cov.br } : { hits: cov.hits });
+    file.set(
+      line,
+      cov.br ? { hits: cov.hits, br: cov.br } : { hits: cov.hits },
+    );
     return;
   }
   cur.hits =
@@ -119,7 +122,10 @@ export function fileTotals(file: FileCov): CovTotals {
 export function addTotals(a: CovTotals, b: CovTotals): CovTotals {
   return {
     files: a.files + b.files,
-    lines: { hit: a.lines.hit + b.lines.hit, total: a.lines.total + b.lines.total },
+    lines: {
+      hit: a.lines.hit + b.lines.hit,
+      total: a.lines.total + b.lines.total,
+    },
     branches: {
       hit: a.branches.hit + b.branches.hit,
       total: a.branches.total + b.branches.total,

@@ -282,6 +282,9 @@ describe('comment', () => {
       '❌ **1** failing · **1** passed of 2 tests (4 results across 2 jobs)',
     );
     expect(body).toContain('**1 new failure**');
+    // Listed once, tagged new, not in a second "New failures" block.
+    expect(body).toContain('- **s › b** (new) (test (os0))');
+    expect(body).not.toContain('New failures (');
     expect(body).toContain('| | Now | vs `bbbbbbb` |');
     expect(body).toContain('| Coverage | **84.00%** | −1.00 pts |');
     expect(body).toContain(
@@ -314,6 +317,23 @@ describe('comment', () => {
     expect(body).toContain(
       `[Coverage](https://o.github.io/r/stats/#/coverage/${key})`,
     );
+  });
+
+  it('links changed files to their coverage once stored', () => {
+    const p = pair(
+      { tests: green, cov: coverage(840, [3, 4]) },
+      { tests: green, cov: coverage(850) },
+    );
+    const r = report(p, [], { recorded: true });
+    r.run.coverage = { ...r.run.coverage!, detail: 'detail/x.json' };
+    const key = encodeURIComponent(r.run.key);
+    expect(renderComment(r)).toContain(
+      `| [\`src/a.ts\`](https://o.github.io/r/stats/#/coverage/${key}/file/src/a.ts) | 75.00% (3/4) | 1 |`,
+    );
+    // The companion's sanitized copy keeps the link (not the path).
+    const back = sanitizeReport(JSON.stringify(r));
+    expect(back.run.coverage!.detail).toBe('kept');
+    expect(renderComment(back)).toContain('[Coverage](');
   });
 
   it('folds thresholds that all passed into one line', () => {

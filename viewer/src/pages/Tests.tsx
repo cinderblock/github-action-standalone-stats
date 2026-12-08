@@ -1,5 +1,5 @@
 import { use, useDeferredValue, useMemo, useState } from 'react';
-import { Input, Label, SearchField } from 'react-aria-components';
+import { Button, Input, Label, SearchField } from 'react-aria-components';
 import { Segmented } from '../components/controls.js';
 import { History } from '../components/History.js';
 import { Empty, StatusIcon } from '../components/ui.js';
@@ -93,7 +93,12 @@ export function Tests() {
           }}
         >
           <Label>Search</Label>
-          <Input placeholder="Name, suite, or file" />
+          <div className="search-box">
+            <Input placeholder="Name, suite, or file" />
+            <Button className="search-clear" aria-label="Clear search">
+              ×
+            </Button>
+          </div>
         </SearchField>
         <Segmented
           label="Show"

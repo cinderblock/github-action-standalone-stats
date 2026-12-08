@@ -19,7 +19,7 @@ import {
   pct,
   encodeCoverage,
   decodeCoverage
-} from "../chunks/main-6ay8634g.js";
+} from "../chunks/main-zpsksqty.js";
 import {
   parseCoverageFormat,
   parseMatrix,
@@ -33,7 +33,7 @@ import {
   DEFAULT_PREFIX,
   downloadUploads,
   dedupe
-} from "../chunks/main-0tzmg3wh.js";
+} from "../chunks/main-cdk91ge0.js";
 import {
   patchCoverage,
   parseRepo,
@@ -53,7 +53,7 @@ import {
   upsertComment,
   postStatuses,
   uploadReport
-} from "../chunks/main-1tk6jafb.js";
+} from "../chunks/main-5vwsynd1.js";
 
 // src/publish/main.ts
 import { cp as cp2, mkdir as mkdir2, rm as rm3, writeFile as writeFile2 } from "node:fs/promises";
@@ -258,7 +258,23 @@ function parseComponents(raw) {
 var LANGUAGES = [
   ["TypeScript", ["ts", "tsx", "mts", "cts"]],
   ["JavaScript", ["js", "jsx", "mjs", "cjs"]],
-  ["C/C++", ["c", "h", "cc", "cpp", "cxx", "c++", "hh", "hpp", "hxx", "h++", "ipp", "inl"]],
+  [
+    "C/C++",
+    [
+      "c",
+      "h",
+      "cc",
+      "cpp",
+      "cxx",
+      "c++",
+      "hh",
+      "hpp",
+      "hxx",
+      "h++",
+      "ipp",
+      "inl"
+    ]
+  ],
   ["Objective-C", ["m", "mm"]],
   ["Python", ["py", "pyx"]],
   ["Go", ["go"]],

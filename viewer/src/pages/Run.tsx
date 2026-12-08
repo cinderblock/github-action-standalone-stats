@@ -125,6 +125,7 @@ export function Run({ runKey }: { runKey: string }) {
         <Tile
           label="Flaky"
           value={fmtInt(rec.tests.flaky)}
+          note="passed on retry"
           {...(rec.tests.flaky ? { status: 'warn' as const } : {})}
         />
         <Tile
@@ -178,11 +179,11 @@ function Jobs({ rec }: { rec: RunRecord }) {
         <thead>
           <tr>
             <th>Job</th>
-            <th>Flags</th>
+            <th className="c-wide">Flags</th>
             <th className="n">Passed</th>
             <th className="n">Failing</th>
-            <th className="n">Skipped</th>
-            <th className="n">Time</th>
+            <th className="n c-wide">Skipped</th>
+            <th className="n c-wide">Time</th>
             {cov && <th className="n">Lines</th>}
           </tr>
         </thead>
@@ -196,8 +197,19 @@ function Jobs({ rec }: { rec: RunRecord }) {
                   {u.formats.length > 0 && (
                     <div className="muted small">{u.formats.join(', ')}</div>
                   )}
+                  <div className="cell-sub muted small">
+                    {[
+                      ...u.flags,
+                      u.tests.skipped
+                        ? `${fmtInt(u.tests.skipped)} skipped`
+                        : '',
+                      fmtDuration(u.tests.durationMs),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </div>
                 </td>
-                <td>
+                <td className="c-wide">
                   {u.flags.map(f => (
                     <span className="chip" key={f}>
                       {f}
@@ -214,8 +226,8 @@ function Jobs({ rec }: { rec: RunRecord }) {
                     0
                   )}
                 </td>
-                <td className="n">{fmtInt(u.tests.skipped)}</td>
-                <td className="n">{fmtDuration(u.tests.durationMs)}</td>
+                <td className="n c-wide">{fmtInt(u.tests.skipped)}</td>
+                <td className="n c-wide">{fmtDuration(u.tests.durationMs)}</td>
                 {cov && (
                   <td className="n">
                     {u.coverage ? (

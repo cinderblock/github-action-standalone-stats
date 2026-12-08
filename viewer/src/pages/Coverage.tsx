@@ -321,7 +321,7 @@ function Tree({
                       {e.dir ? `${e.name}/` : e.name}
                     </a>
                     {e.dir && (
-                      <span className="muted small">
+                      <span className="muted small nowrap">
                         {' '}
                         {plural(e.files, 'file')}
                       </span>

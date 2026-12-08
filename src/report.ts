@@ -225,7 +225,9 @@ function coverage(v: unknown): RunCoverage | undefined {
     }),
     components: named(o.components, covTotals),
     carriedForward: arr(o.carriedForward, 200).map(x => str(x, 100)),
-    detail: '',
+    // Only whether line detail was kept matters here (it decides the
+    // Coverage links); its path never reaches the comment.
+    detail: typeof o.detail === 'string' && o.detail ? 'kept' : '',
   };
   if (o.patch && typeof o.patch === 'object') {
     const p = obj(o.patch);
@@ -455,8 +457,13 @@ export function renderComment(r: Report, rules: Rule[] = r.rules): string {
     r.siteUrl && r.recorded && r.run.coverage?.detail
       ? `[Coverage](${r.siteUrl}#/coverage/${key})`
       : '',
-    r.runUrl ? `[Run](${r.runUrl})` : '',
+    r.runUrl ? `[Workflow run](${r.runUrl})` : '',
   ].filter(Boolean);
+  const fileUrl =
+    r.siteUrl && r.recorded && r.run.coverage?.detail
+      ? (path: string) =>
+          `${r.siteUrl}#/coverage/${key}/file/${path.split('/').map(encodeURIComponent).join('/')}`
+      : undefined;
   const head = marker(r);
 
   if (isQuiet(r, results)) {
@@ -554,24 +561,33 @@ export function renderComment(r: Report, rules: Rule[] = r.rules): string {
     );
 
   const details: string[] = [];
-  if (c?.newFailures.length) details.push(list('New failures', c.newFailures));
-  if (c?.fixed.length) details.push(list('Fixed', c.fixed));
   const failures = r.run.tests.failures;
+  const shown = failures.slice(0, 25);
+  const isNew = new Set(c?.newFailures);
+  // New failures that are all in the failure list get tagged there instead
+  // of listed twice.
+  const newInList =
+    !!c?.newFailures.length &&
+    c.newFailures.every(id => shown.some(f => f.id === id));
+  if (c?.newFailures.length && !newInList)
+    details.push(list('New failures', c.newFailures));
+  if (c?.fixed.length) details.push(list('Fixed', c.fixed));
   if (failures.length) {
     const labels = new Map(r.run.uploads.map(u => [u.key, u.label]));
-    const rows = failures.slice(0, 25).map(f => {
+    const rows = shown.map(f => {
       const where = f.uploads.map(k => labels.get(k) ?? k).join(', ');
       const msg = f.message
         ? `\n\n${fence(f.message.split('\n').slice(0, 8).join('\n'), '  ')}`
         : '';
-      return `- **${md(f.id)}** (${md(where)})${msg}`;
+      const tag = newInList && isNew.has(f.id) ? ' (new)' : '';
+      return `- **${md(f.id)}**${tag} (${md(where)})${msg}`;
     });
     details.push(
       `<details><summary>Failures (${failures.length}${r.run.tests.failuresTruncated ? '+' : ''})</summary>\n\n${rows.join('\n')}\n\n</details>\n`,
     );
   }
   if (cov) {
-    details.push(missedFiles(cov).join('\n'));
+    details.push(missedFiles(cov, fileUrl).join('\n'));
     const hasComponents = Object.keys(cov.components).length > 1;
     const tables = [
       ...(hasComponents

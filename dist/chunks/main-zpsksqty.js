@@ -62358,7 +62358,10 @@ function fileTotals(file) {
 function addTotals(a, b) {
   return {
     files: a.files + b.files,
-    lines: { hit: a.lines.hit + b.lines.hit, total: a.lines.total + b.lines.total },
+    lines: {
+      hit: a.lines.hit + b.lines.hit,
+      total: a.lines.total + b.lines.total
+    },
     branches: {
       hit: a.branches.hit + b.branches.hit,
       total: a.branches.total + b.branches.total

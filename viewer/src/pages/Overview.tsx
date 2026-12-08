@@ -238,21 +238,23 @@ function CoverageSection({ runs }: { runs: IndexEntry[] }) {
         </a>
       </h2>
       {(flags.length > 1 || comps.length > 1) && (
-        <Segmented<Breakdown>
-          label="Coverage breakdown"
-          hideLabel
-          options={[
-            { id: 'total', label: 'Total' },
-            ...(flags.length > 1
-              ? [{ id: 'f' as const, label: 'By flag' }]
-              : []),
-            ...(comps.length > 1
-              ? [{ id: 'c' as const, label: 'By component' }]
-              : []),
-          ]}
-          value={by}
-          onChange={setBy}
-        />
+        <div className="filters">
+          <Segmented<Breakdown>
+            label="Coverage breakdown"
+            hideLabel
+            options={[
+              { id: 'total', label: 'Total' },
+              ...(flags.length > 1
+                ? [{ id: 'f' as const, label: 'By flag' }]
+                : []),
+              ...(comps.length > 1
+                ? [{ id: 'c' as const, label: 'By component' }]
+                : []),
+            ]}
+            value={by}
+            onChange={setBy}
+          />
+        </div>
       )}
       <CoverageTrend runs={covRuns} series={series} />
       {rows.length > 0 && (

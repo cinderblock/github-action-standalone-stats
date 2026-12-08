@@ -90,11 +90,11 @@ export function Test({ id }: { id: string }) {
       <section>
         <h2>Recent runs</h2>
         <div className="scroll">
-          <table>
+          <table className="recent">
             <thead>
               <tr>
                 <th>When</th>
-                <th>Commit</th>
+                <th className="c-wide">Commit</th>
                 <th>Status</th>
                 <th className="n">Duration</th>
               </tr>
@@ -110,7 +110,9 @@ export function Test({ id }: { id: string }) {
                         {p.time ? <Time iso={p.time} /> : p.key}
                       </a>
                     </td>
-                    <td>{run && <code>{shortSha(run.sha)}</code>}</td>
+                    <td className="c-wide">
+                      {run && <code>{shortSha(run.sha)}</code>}
+                    </td>
                     <td className="nowrap">
                       {bad && <StatusIcon status="bad" />}{' '}
                       {STATUS_LABEL[p.status]}

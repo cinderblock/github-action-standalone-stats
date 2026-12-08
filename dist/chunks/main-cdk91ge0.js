@@ -15,7 +15,7 @@ import {
   encodeCoverage,
   decodeCoverage,
   DefaultArtifactClient
-} from "./main-6ay8634g.js";
+} from "./main-zpsksqty.js";
 
 // src/collect/gather.ts
 import { createHash } from "node:crypto";
@@ -2890,12 +2890,7 @@ function conditionBits(cc) {
   return "1".repeat(hit) + "0".repeat(total - hit);
 }
 function readCobertura(xml) {
-  const doc = parseXml(xml, [
-    "source",
-    "package",
-    "class",
-    "line"
-  ]);
+  const doc = parseXml(xml, ["source", "package", "class", "line"]);
   const root = doc.coverage;
   if (!root)
     throw new Error("no <coverage> root element");

@@ -7,7 +7,7 @@ import {
   pct,
   formatPct,
   DefaultArtifactClient
-} from "./main-6ay8634g.js";
+} from "./main-zpsksqty.js";
 
 // src/coverage/patch.ts
 function addedLines(patch) {
@@ -333,11 +333,14 @@ function renderCoverage(cov, base, baseSha, badge, siteUrl) {
   out.push(...missedFiles(cov));
   return out;
 }
-function missedFiles(cov) {
+function missedFiles(cov, fileUrl) {
   const missed = cov.patch?.files.filter((f) => f.hit < f.total) ?? [];
   if (!missed.length)
     return [];
-  const rows = missed.slice(0, LIST_LIMIT).map((f) => `| ${code(f.path)} | ${ratio(f)} | ${f.total - f.hit} |`);
+  const rows = missed.slice(0, LIST_LIMIT).map((f) => {
+    const name = fileUrl ? `[${code(f.path)}](${fileUrl(f.path)})` : code(f.path);
+    return `| ${name} | ${ratio(f)} | ${f.total - f.hit} |`;
+  });
   return [
     `<details><summary>Changed files with uncovered lines (${missed.length})</summary>`,
     "",
@@ -688,7 +691,7 @@ function coverage(v) {
     }),
     components: named(o.components, covTotals),
     carriedForward: arr(o.carriedForward, 200).map((x) => str(x, 100)),
-    detail: ""
+    detail: typeof o.detail === "string" && o.detail ? "kept" : ""
   };
   if (o.patch && typeof o.patch === "object") {
     const p = obj(o.patch);
@@ -882,8 +885,9 @@ function renderComment(r, rules = r.rules) {
   const links = [
     r.siteUrl ? `[Dashboard](${r.siteUrl}${r.recorded ? `#/runs/${key}` : ""})` : "",
     r.siteUrl && r.recorded && r.run.coverage?.detail ? `[Coverage](${r.siteUrl}#/coverage/${key})` : "",
-    r.runUrl ? `[Run](${r.runUrl})` : ""
+    r.runUrl ? `[Workflow run](${r.runUrl})` : ""
   ].filter(Boolean);
+  const fileUrl = r.siteUrl && r.recorded && r.run.coverage?.detail ? (path) => `${r.siteUrl}#/coverage/${key}/file/${path.split("/").map(encodeURIComponent).join("/")}` : undefined;
   const head = marker(r);
   if (isQuiet(r, results)) {
     const bits = [
@@ -954,21 +958,25 @@ ${thresholdLine(results)}` : "";
   if (allMet)
     out.push(results.length === 1 ? `✅ Threshold met: ${md(results[0].label)} ${results[0].text}.` : `✅ All ${results.length} thresholds met.`, "");
   const details = [];
-  if (c?.newFailures.length)
+  const failures = r.run.tests.failures;
+  const shown = failures.slice(0, 25);
+  const isNew = new Set(c?.newFailures);
+  const newInList = !!c?.newFailures.length && c.newFailures.every((id) => shown.some((f) => f.id === id));
+  if (c?.newFailures.length && !newInList)
     details.push(list2("New failures", c.newFailures));
   if (c?.fixed.length)
     details.push(list2("Fixed", c.fixed));
-  const failures = r.run.tests.failures;
   if (failures.length) {
     const labels = new Map(r.run.uploads.map((u) => [u.key, u.label]));
-    const rows = failures.slice(0, 25).map((f) => {
+    const rows = shown.map((f) => {
       const where = f.uploads.map((k) => labels.get(k) ?? k).join(", ");
       const msg = f.message ? `
 
 ${fence(f.message.split(`
 `).slice(0, 8).join(`
 `), "  ")}` : "";
-      return `- **${md(f.id)}** (${md(where)})${msg}`;
+      const tag = newInList && isNew.has(f.id) ? " (new)" : "";
+      return `- **${md(f.id)}**${tag} (${md(where)})${msg}`;
     });
     details.push(`<details><summary>Failures (${failures.length}${r.run.tests.failuresTruncated ? "+" : ""})</summary>
 
@@ -979,7 +987,7 @@ ${rows.join(`
 `);
   }
   if (cov) {
-    details.push(missedFiles(cov).join(`
+    details.push(missedFiles(cov, fileUrl).join(`
 `));
     const hasComponents = Object.keys(cov.components).length > 1;
     const tables = [

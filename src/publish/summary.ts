@@ -132,12 +132,19 @@ export function renderCoverage(
 }
 
 /** Changed files with uncovered lines, collapsed. Empty when none. */
-export function missedFiles(cov: RunCoverage): string[] {
+/** `fileUrl`, when given, links each path (to the dashboard's file view). */
+export function missedFiles(
+  cov: RunCoverage,
+  fileUrl?: (path: string) => string,
+): string[] {
   const missed = cov.patch?.files.filter(f => f.hit < f.total) ?? [];
   if (!missed.length) return [];
-  const rows = missed
-    .slice(0, LIST_LIMIT)
-    .map(f => `| ${code(f.path)} | ${ratio(f)} | ${f.total - f.hit} |`);
+  const rows = missed.slice(0, LIST_LIMIT).map(f => {
+    const name = fileUrl
+      ? `[${code(f.path)}](${fileUrl(f.path)})`
+      : code(f.path);
+    return `| ${name} | ${ratio(f)} | ${f.total - f.hit} |`;
+  });
   return [
     `<details><summary>Changed files with uncovered lines (${missed.length})</summary>`,
     '',

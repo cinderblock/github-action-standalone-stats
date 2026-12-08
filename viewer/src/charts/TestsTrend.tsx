@@ -87,16 +87,26 @@ export function TestsTrend({ runs }: { runs: IndexEntry[] }) {
                   ['fail', failing(r)],
                   ['skip', r.tests.skipped + r.tests.other],
                 ] as const;
+                // Failing and skipped show at least 4px (plus the 2px gap
+                // above them); the passing segment gives up that room, so
+                // the bar's total height stays true.
+                const total = y(segs.reduce((n, [, v]) => n + v, 0));
+                const minor = segs
+                  .slice(1)
+                  .map(([, v]) => (v ? Math.max(6, y(v)) : 0));
+                const heights = [
+                  Math.max(0, total - minor[0]! - minor[1]!),
+                  ...minor,
+                ];
                 let top = PAD.t + plotH;
                 let first = true;
                 return (
                   <g key={r.key} className="mark">
-                    {segs.map(([cls, v]) => {
-                      if (!v) return null;
-                      // 2px surface gap between stacked segments; a nonzero
-                      // segment is at least 3px, so 1 skip in 300 still shows.
+                    {segs.map(([cls, v], k) => {
+                      if (!v || !heights[k]) return null;
+                      // 2px surface gap between stacked segments.
                       const gap = first ? 0 : 2;
-                      const h = Math.max(3 + gap, y(v));
+                      const h = heights[k]!;
                       top -= h;
                       first = false;
                       const box = {

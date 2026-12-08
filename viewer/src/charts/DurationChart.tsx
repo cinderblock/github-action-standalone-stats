@@ -1,4 +1,6 @@
-import { fmtDuration, fmtLocal } from '../lib/format.js';
+import { Time } from '../components/ui.js';
+import { fmtDuration } from '../lib/format.js';
+import { href } from '../lib/router.js';
 import { STATUS_LABEL, type HistoryCode } from '../lib/tests.js';
 import { ChartFrame, labelIndexes, niceMax, type Pad } from './frame.js';
 import { timeLabels } from './ticks.js';
@@ -57,7 +59,14 @@ export function DurationChart({
                 <b>{p.status === '-' ? '—' : fmtDuration(p.ms)}</b>{' '}
                 {STATUS_LABEL[p.status]}
               </div>
-              {p.time && <div className="tip-time">{fmtLocal(p.time)}</div>}
+              {p.time && (
+                <div className="tip-time">
+                  <Time iso={p.time} />
+                </div>
+              )}
+              <a className="tip-link" href={href(['runs', p.key])}>
+                Open run →
+              </a>
             </>
           );
         }}
