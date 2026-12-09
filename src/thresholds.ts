@@ -149,7 +149,7 @@ export function evaluate(
           actual: d,
           // Tolerate float noise at exactly the limit.
           ok: d <= rule.value + 1e-9,
-          text: `${change(cur - was)} vs baseline (max drop ${rule.value})`,
+          text: `${change(cur - was)} vs baseline (max drop ${rule.value} pts)`,
         };
       }
     }

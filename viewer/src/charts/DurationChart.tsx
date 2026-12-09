@@ -1,6 +1,9 @@
-import { fmtDate, fmtDuration } from '../lib/format.js';
+import { Time } from '../components/ui.js';
+import { fmtDuration } from '../lib/format.js';
+import { href } from '../lib/router.js';
 import { STATUS_LABEL, type HistoryCode } from '../lib/tests.js';
 import { ChartFrame, labelIndexes, niceMax, type Pad } from './frame.js';
+import { timeLabels } from './ticks.js';
 import { anchor } from './TestsTrend.js';
 
 const PAD: Pad = { t: 8, r: 8, b: 22, l: 52 };
@@ -21,7 +24,11 @@ export function DurationChart({
   points: DurationPoint[];
   onOpen?: (key: string) => void;
 }) {
-  const max = niceMax(Math.max(...points.map(p => p.ms), 1));
+  const ran = points.filter(p => p.status !== '-');
+  const top = Math.max(0, ...ran.map(p => p.ms));
+  // At least 2 ms, so the ticks (0, half, max) never round to the same text.
+  const max = niceMax(Math.max(top, 2));
+  const ticks = [...new Map([0, max / 2, max].map(v => [fmtDuration(v), v]))];
   const plotH = H - PAD.t - PAD.b;
   const y = (v: number) => (plotH * v) / max;
   const band = (w: number) => (w - PAD.l - PAD.r) / Math.max(1, points.length);
@@ -30,6 +37,11 @@ export function DurationChart({
 
   return (
     <figure className="figure">
+      {ran.length > 0 && top < 1 && (
+        <p className="muted small">
+          Every run took under 1 ms, too fast to time.
+        </p>
+      )}
       <ChartFrame
         height={H}
         pad={PAD}
@@ -47,7 +59,14 @@ export function DurationChart({
                 <b>{p.status === '-' ? '—' : fmtDuration(p.ms)}</b>{' '}
                 {STATUS_LABEL[p.status]}
               </div>
-              {p.time && <div className="tip-time">{fmtDate(p.time)}</div>}
+              {p.time && (
+                <div className="tip-time">
+                  <Time iso={p.time} />
+                </div>
+              )}
+              <a className="tip-link" href={href(['runs', p.key])}>
+                Open run →
+              </a>
             </>
           );
         }}
@@ -57,8 +76,8 @@ export function DurationChart({
           const barW = Math.max(1, Math.min(20, bw - 2));
           return (
             <>
-              {[0, max / 2, max].map(v => (
-                <g key={v}>
+              {ticks.map(([label, v]) => (
+                <g key={label}>
                   <line
                     className="grid"
                     x1={PAD.l}
@@ -72,7 +91,7 @@ export function DurationChart({
                     y={PAD.t + plotH - y(v) + 4}
                     textAnchor="end"
                   >
-                    {fmtDuration(v)}
+                    {label}
                   </text>
                 </g>
               ))}
@@ -87,15 +106,25 @@ export function DurationChart({
               )}
               {points.map((p, i) =>
                 p.status === '-' ? null : (
-                  <rect
-                    key={p.key}
-                    className={`fill-${cls(p.status)}`}
-                    x={PAD.l + bw * i + (bw - barW) / 2}
-                    y={PAD.t + plotH - Math.max(1, y(p.ms))}
-                    width={barW}
-                    height={Math.max(1, y(p.ms))}
-                    rx={Math.min(2, barW / 4)}
-                  />
+                  <g key={p.key}>
+                    <rect
+                      className={`fill-${cls(p.status)}`}
+                      x={PAD.l + bw * i + (bw - barW) / 2}
+                      y={PAD.t + plotH - Math.max(3, y(p.ms))}
+                      width={barW}
+                      height={Math.max(3, y(p.ms))}
+                      rx={Math.min(2, barW / 4)}
+                    />
+                    {cls(p.status) === 'fail' && (
+                      <rect
+                        className="hatch"
+                        x={PAD.l + bw * i + (bw - barW) / 2}
+                        y={PAD.t + plotH - Math.max(3, y(p.ms))}
+                        width={barW}
+                        height={Math.max(3, y(p.ms))}
+                      />
+                    )}
+                  </g>
                 ),
               )}
               <line
@@ -105,19 +134,20 @@ export function DurationChart({
                 y1={PAD.t + plotH}
                 y2={PAD.t + plotH}
               />
-              {labelIndexes(points.length, w - PAD.l - PAD.r).map(i =>
-                points[i]!.time ? (
-                  <text
-                    key={i}
-                    className="tick"
-                    x={PAD.l + bw * (i + 0.5)}
-                    y={H - 6}
-                    textAnchor={anchor(i, points.length)}
-                  >
-                    {fmtDate(points[i]!.time!)}
-                  </text>
-                ) : null,
-              )}
+              {timeLabels(
+                points.map(p => p.time),
+                labelIndexes(points.length, w - PAD.l - PAD.r),
+              ).map(([i, text]) => (
+                <text
+                  key={i}
+                  className="tick"
+                  x={PAD.l + bw * (i + 0.5)}
+                  y={H - 6}
+                  textAnchor={anchor(i, points.length)}
+                >
+                  {text}
+                </text>
+              ))}
             </>
           );
         }}

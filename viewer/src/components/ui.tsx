@@ -10,11 +10,46 @@ import {
 import type { Ratio } from '../../../src/coverage/model.js';
 
 /** Local time first, UTC beside it in smaller text (visible, not a hover). */
-export function Time({ iso, year = true }: { iso: string; year?: boolean }) {
+export function Time({ iso }: { iso: string }) {
   return (
     <time dateTime={iso} className="time">
-      {fmtLocal(iso, year)} <small className="muted">{fmtUtc(iso)}</small>
+      <span className="time-local">{fmtLocal(iso)}</span>{' '}
+      <small className="muted">{fmtUtc(iso)}</small>
     </time>
+  );
+}
+
+/** The one placeholder for a missing value. */
+export function Na() {
+  return (
+    <span className="muted">
+      <span aria-hidden="true">—</span>
+      <span className="sr-only">not available</span>
+    </span>
+  );
+}
+
+/** Breadcrumbs: each step links but the last, which is the current page. */
+export function Crumbs({
+  label,
+  steps,
+}: {
+  label: string;
+  steps: { text: ReactNode; href?: string }[];
+}) {
+  return (
+    <nav className="crumbs" aria-label={label}>
+      {steps.map((s, i) => (
+        <span key={i}>
+          {i > 0 && <span aria-hidden="true"> / </span>}
+          {s.href && i < steps.length - 1 ? (
+            <a href={s.href}>{s.text}</a>
+          ) : (
+            <b aria-current="page">{s.text}</b>
+          )}
+        </span>
+      ))}
+    </nav>
   );
 }
 

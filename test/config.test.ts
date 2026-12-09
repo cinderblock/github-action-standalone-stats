@@ -155,7 +155,9 @@ describe('badges and URLs', () => {
       { total: 286 },
     );
     expect(svg).toContain('>99 passing<');
-    expect(svg).toContain('aria-label="tests: 99 passing (286 results across jobs)"');
+    expect(svg).toContain(
+      'aria-label="tests: 99 passing (286 results across jobs)"',
+    );
   });
   it('measures wide text wider', () => {
     expect(textWidth('mmm')).toBeGreaterThan(textWidth('iii'));

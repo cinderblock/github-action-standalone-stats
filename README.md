@@ -183,14 +183,16 @@ below.
 On a pull request, the publish step posts one comment per workflow and edits
 it on every push, rather than adding a new one each time:
 
-- threshold results first, when you've set any;
-- tests: passed, failing, new failures and fixed tests against the target
-  branch, each test counted once however many jobs ran it;
-- coverage and its change in points, and patch coverage (how many changed
-  lines ran), with the changed files that have uncovered lines;
-- collapsed details: failure messages, coverage by component and flag, and
-  per-job counts;
-- links to the dashboard and the run.
+- failed thresholds first, when you've set any (when every one passed, a
+  single line after the table says so);
+- a small table: tests (passed, failing, each test counted once however many
+  jobs ran it), coverage, and patch coverage (how many changed lines ran), with
+  how each moved against the target branch: new failures and fixed tests, and
+  the change in points;
+- collapsed details: the changed files with uncovered lines, failure
+  messages, coverage by component and flag, and per-job counts;
+- links straight to this run's page and coverage on the dashboard, and to the
+  workflow run.
 
 When nothing changed against the target branch, it's a single line. A re-run
 of an older commit never overwrites a newer run's comment. Test names are
@@ -308,21 +310,27 @@ This repo publishes its own:
 - **Overview**: the latest run on the main branch (pick another branch, or all
   of them), a stacked pass/fail/skip trend, a coverage trend (total, by flag or
   by component), latest failures, the flakiest tests and recent runs.
-- **Runs**: every stored run, filterable by branch, event and failures. A run's
-  page has its jobs, failures with messages, per-flag and per-component
-  coverage with the change from its baseline, carried-forward flags and the
-  changed files' patch coverage.
+- **Runs**: every stored run, filterable by branch, event, and failures. A
+  run's page has its jobs, failures with messages, per-flag and per-component
+  coverage with the change from its baseline (linked), carried-forward flags,
+  the changed files' patch coverage, and links to the older and newer run.
 - **Tests**: every test seen in the last `history-window` runs, searchable,
-  sorted by failing, flakiest (pass↔fail flips) or slowest, with its history
-  strip. A test's page charts its duration per run.
+  filterable to failing, flaky, or skipped, and sorted by failing, flakiest
+  (pass↔fail flips), slowest, or name, with its history strip. A test's page
+  charts its duration per run and lists its recent results.
 - **Coverage**: a directory tree for any run that still has line detail (the
-  newest `detail-window` runs), filterable by flag, down to a per-line view:
+  newest `detail-window` runs), filterable by flag and sortable by name, lowest
+  coverage, or most missed lines, down to a per-line view:
   hits, branches taken, and the missed ranges to jump to. Source text comes
   from `raw.githubusercontent.com` at the run's commit, so it shows for public
   repositories; private ones get the line data without the text.
 
-Charts answer to hover, tap and the arrow keys. Times are shown in your local
-zone with UTC beside them.
+Charts answer to hover, tap, and the arrow keys; failing bars are hatched and
+skipped ones hollow, so status never rests on color alone. Times are shown as
+`YYYY-MM-DD` in your local zone, with UTC beside them. The theme follows your
+system, or pick Light or Dark at the bottom of any page (remembered in your
+browser). On a phone, the run list becomes cards and every page fits the
+screen.
 
 ## Where things live
 

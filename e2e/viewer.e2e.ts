@@ -39,8 +39,9 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.afterEach(async ({ page }) => {
-  // No hover-only tooltips anywhere.
-  expect(await page.locator('[title]').count()).toBe(0);
+  // No hover-only tooltips anywhere. (React Aria puts an empty title on
+  // form fields to silence the browser's validation tooltip; that's fine.)
+  expect(await page.locator('[title]:not([title=""])').count()).toBe(0);
   // Nothing wider than the screen (phone especially).
   const overflow = await page.evaluate(
     () =>
@@ -56,11 +57,9 @@ test('overview shows the latest run, trends and lists', async ({ page }) => {
   await expect(page.locator('.brand')).toHaveText('cinderblock/bindings-cpp');
   await expect(page).toHaveTitle('cinderblock/bindings-cpp · stats');
   const tile = (label: string) =>
-    page
-      .locator('.tile')
-      .filter({
-        has: page.locator('.tile-label', { hasText: new RegExp(`^${label}$`) }),
-      });
+    page.locator('.tile').filter({
+      has: page.locator('.tile-label', { hasText: new RegExp(`^${label}$`) }),
+    });
   await expect(tile('Lines')).toBeVisible();
   await expect(tile('Branches')).toBeVisible();
   await expect(tile('Patch')).toContainText('changed lines ran');
@@ -121,12 +120,39 @@ test('chart reads out runs from the keyboard', async ({ page, isMobile }) => {
 test('branch filter includes PR runs', async ({ page }) => {
   await page.goto('./#/runs');
   await expect(page.locator('table.runs tbody tr')).toHaveCount(40);
-  await page.getByLabel('Event').selectOption('pull_request');
-  await expect(
-    page.locator('table.runs .chip', { hasText: 'PR' }).first(),
-  ).toBeVisible();
+  await page.getByRole('radio', { name: 'pull_request' }).click();
   const prs = index.runs.filter(r => r.event === 'pull_request').length;
   await expect(page.locator('table.runs tbody tr')).toHaveCount(prs);
+  await expect(page.locator('table.runs .chip', { hasText: 'PR' })).toHaveCount(
+    prs,
+  );
+  // On a phone the same runs show as cards instead of the table.
+  const cards = page.locator('.run-cards li');
+  const table = page.locator('table.runs');
+  if ((await cards.first().isVisible()) === true)
+    await expect(table).toBeHidden();
+  else await expect(cards.first()).toBeHidden();
+  // The switch's input is visually hidden; people click its label.
+  await page.getByText('Only runs with failures').click();
+  await expect(page).toHaveURL(/failing=1/);
+  await expect(
+    page.getByRole('switch', { name: 'Only runs with failures' }),
+  ).toBeChecked();
+});
+
+test('a run links to its neighbors and its baseline', async ({ page }) => {
+  const mid = index.runs[20]!;
+  await page.goto(`./#/runs/${mid.key}`);
+  await page.getByRole('link', { name: 'Newer →' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/runs/${index.runs[21]!.key}$`));
+  await page.getByRole('link', { name: '← Older' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/runs/${mid.key}$`));
+  await page
+    .getByRole('navigation', { name: 'Location' })
+    .getByRole('link', { name: 'Runs' })
+    .click();
+  await expect(page.locator('h1')).toHaveText('Runs');
+  await expect(page).toHaveTitle('Runs · cinderblock/bindings-cpp');
 });
 
 test('a failing run shows its failures and messages', async ({ page }) => {
@@ -144,12 +170,41 @@ test('a failing run shows its failures and messages', async ({ page }) => {
 test('tests list searches, sorts and opens a test', async ({ page }) => {
   await page.goto('./#/tests?sort=flaky');
   await expect(page.locator('table.tests tbody tr').first()).toBeVisible();
-  await page.getByLabel('Search').fill('backpressure');
+  await page.getByRole('searchbox', { name: 'Search' }).fill('backpressure');
   await expect(page.locator('table.tests tbody tr')).toHaveCount(1);
   await page.getByRole('link', { name: 'backpressure' }).click();
   await expect(page.locator('h1')).toHaveText('backpressure');
   await expect(page.locator('.tile', { hasText: 'Flips' })).toBeVisible();
   await expect(page.locator('.chart')).toHaveCount(1);
+  await page
+    .getByRole('navigation', { name: 'Location' })
+    .getByRole('link', { name: 'Tests' })
+    .click();
+  await expect(page.locator('h1')).toHaveText('Tests');
+});
+
+test('tests filter by status', async ({ page }) => {
+  await page.goto('./#/tests');
+  const rows = page.locator('table.tests tbody tr');
+  await expect(rows.first()).toBeVisible();
+  await page.getByRole('radio', { name: 'Flaky' }).click();
+  await expect(page).toHaveURL(/status=flaky/);
+  const n = await rows.count();
+  expect(n).toBeGreaterThan(0);
+  expect(n).toBeLessThan(Object.keys(index.runs).length + 1000);
+  await expect(page.getByText(/tests? match/)).toBeVisible();
+});
+
+test('the theme can be forced and is remembered', async ({ page }) => {
+  await page.goto('./');
+  const root = page.locator('html');
+  await page.getByRole('radio', { name: 'Dark' }).click();
+  await expect(root).toHaveAttribute('data-theme', 'dark');
+  await page.reload();
+  await expect(root).toHaveAttribute('data-theme', 'dark');
+  await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked();
+  await page.getByRole('radio', { name: 'Auto' }).click();
+  await expect(root).not.toHaveAttribute('data-theme', /./);
 });
 
 test('coverage tree drills into a directory and a file with source', async ({
@@ -160,8 +215,13 @@ test('coverage tree drills into a directory and a file with source', async ({
   await expect(page.locator('table.tree tbody tr').first()).toBeVisible();
   await page.locator('table.tree a', { hasText: /^src\// }).click();
   await expect(page.locator('.crumbs b')).toHaveText('src');
+  await page.getByRole('radio', { name: 'Most missed' }).click();
+  await expect(page).toHaveURL(/sort=missed/);
   await page.locator('table.tree a', { hasText: 'serialport.cpp' }).click();
   await expect(page.locator('h2.path')).toHaveText('src/serialport.cpp');
+  await expect(page.locator('.crumbs')).toHaveText(
+    'All files / src / serialport.cpp',
+  );
   await expect(page.locator('.ln.hit').first()).toBeVisible();
   await expect(
     page.locator('.ln-src', { hasText: '// line 1' }).first(),
@@ -174,8 +234,17 @@ test('coverage flag filter changes the totals', async ({ page }) => {
   const summary = page.locator('main p.muted').filter({ hasText: 'of lines' });
   const all = await summary.textContent();
   await page.locator('.chip.toggle', { hasText: 'Windows' }).click();
-  await expect(page.locator('.chip.toggle.on')).toHaveText('Windows');
+  await expect(page.locator('.chip.toggle[data-selected]')).toHaveText(
+    'Windows',
+  );
   await expect(summary).not.toHaveText(all!);
+  // Another run keeps the flags (and folder) picked.
+  await page.getByRole('button', { name: /Run/ }).click();
+  await page.getByRole('option').nth(1).click();
+  await expect(page).toHaveURL(/flags=Windows/);
+  await expect(page.locator('.chip.toggle[data-selected]')).toHaveText(
+    'Windows',
+  );
 });
 
 test('a file without reachable source still shows its lines', async ({

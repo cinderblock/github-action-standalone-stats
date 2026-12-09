@@ -94,7 +94,11 @@ export function readContext(env: Env = process.env): Context {
       ? (payload.before as string | undefined)
       : undefined;
   // A push that creates a branch has `before` all zeros.
-  if (patchBase && /^[0-9a-f]{7,64}$/i.test(patchBase) && !/^0+$/.test(patchBase))
+  if (
+    patchBase &&
+    /^[0-9a-f]{7,64}$/i.test(patchBase) &&
+    !/^0+$/.test(patchBase)
+  )
     ctx.patchBase = patchBase;
   return ctx;
 }

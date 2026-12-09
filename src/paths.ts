@@ -109,7 +109,9 @@ export function workspaceRelative(
   if (isAbsolute(f)) return strip(f);
   if (!bases.length) return f || undefined;
 
-  const candidates = bases.map(b => toPosix(`${b.replace(/[\\/]+$/, '')}/${f}`));
+  const candidates = bases.map(b =>
+    toPosix(`${b.replace(/[\\/]+$/, '')}/${f}`),
+  );
   const ordered = exists
     ? [
         ...candidates.filter(c => exists(c)),

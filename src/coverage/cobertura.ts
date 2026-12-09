@@ -1,4 +1,10 @@
-import { attr, children, parseXml, text, type XmlNode } from '../readers/xml.js';
+import {
+  attr,
+  children,
+  parseXml,
+  text,
+  type XmlNode,
+} from '../readers/xml.js';
 import type { RawCoverage } from './lcov.js';
 import { LIMITS, addLine, type FileCov } from './model.js';
 
@@ -27,12 +33,7 @@ export function conditionBits(cc: string | undefined): string | undefined {
  * would double the hits.
  */
 export function readCobertura(xml: string): RawCoverage {
-  const doc = parseXml(xml, [
-    'source',
-    'package',
-    'class',
-    'line',
-  ]);
+  const doc = parseXml(xml, ['source', 'package', 'class', 'line']);
   const root = doc.coverage as XmlNode | undefined;
   if (!root) throw new Error('no <coverage> root element');
   // <source> holds only text, so it comes back as strings, not nodes.
@@ -50,7 +51,9 @@ export function readCobertura(xml: string): RawCoverage {
       let file = files.get(name);
       if (!file) {
         if (files.size >= LIMITS.files)
-          throw new Error(`more than ${LIMITS.files} files in a Cobertura report`);
+          throw new Error(
+            `more than ${LIMITS.files} files in a Cobertura report`,
+          );
         file = new Map();
         files.set(name, file);
       }
@@ -58,7 +61,9 @@ export function readCobertura(xml: string): RawCoverage {
         const n = Number(attr(l, 'number'));
         if (!Number.isInteger(n) || n < 1) continue;
         if (++lines > LIMITS.lines)
-          throw new Error(`more than ${LIMITS.lines} lines in a Cobertura report`);
+          throw new Error(
+            `more than ${LIMITS.lines} lines in a Cobertura report`,
+          );
         const h = Number(attr(l, 'hits'));
         const br =
           attr(l, 'branch') === 'true'

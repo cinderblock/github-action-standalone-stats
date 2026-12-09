@@ -74,9 +74,11 @@ export function breakdown(
   const names = Object.keys(cur);
   if (!names.length) return [];
   const withBase = !!base;
+  // No column of all "n/a" when nothing reported branches.
+  const br = names.some(n => cur[n]!.branches.total > 0);
   const out = [
-    `| ${title} | Lines |${withBase ? ' Δ |' : ''} Branches | Files |`,
-    `| --- | ---: |${withBase ? ' ---: |' : ''} ---: | ---: |`,
+    `| ${title} | Lines |${withBase ? ' Δ |' : ''}${br ? ' Branches |' : ''} Files |`,
+    `| --- | ---: |${withBase ? ' ---: |' : ''}${br ? ' ---: |' : ''} ---: |`,
   ];
   for (const n of names) {
     const c = cur[n]!;
@@ -84,7 +86,7 @@ export function breakdown(
       ? ` ${base?.[n] ? deltaPct(c.lines, base[n].lines) : 'new'} |`
       : '';
     out.push(
-      `| ${md(n)}${c.carried ? ' (carried forward)' : ''} | ${ratio(c.lines)} |${d} ${ratio(c.branches)} | ${c.files} |`,
+      `| ${md(n)}${c.carried ? ' (carried forward)' : ''} | ${ratio(c.lines)} |${d}${br ? ` ${ratio(c.branches)} |` : ''} ${c.files} |`,
     );
   }
   out.push('');
@@ -130,12 +132,19 @@ export function renderCoverage(
 }
 
 /** Changed files with uncovered lines, collapsed. Empty when none. */
-export function missedFiles(cov: RunCoverage): string[] {
+/** `fileUrl`, when given, links each path (to the dashboard's file view). */
+export function missedFiles(
+  cov: RunCoverage,
+  fileUrl?: (path: string) => string,
+): string[] {
   const missed = cov.patch?.files.filter(f => f.hit < f.total) ?? [];
   if (!missed.length) return [];
-  const rows = missed
-    .slice(0, LIST_LIMIT)
-    .map(f => `| ${code(f.path)} | ${ratio(f)} | ${f.total - f.hit} |`);
+  const rows = missed.slice(0, LIST_LIMIT).map(f => {
+    const name = fileUrl
+      ? `[${code(f.path)}](${fileUrl(f.path)})`
+      : code(f.path);
+    return `| ${name} | ${ratio(f)} | ${f.total - f.hit} |`;
+  });
   return [
     `<details><summary>Changed files with uncovered lines (${missed.length})</summary>`,
     '',

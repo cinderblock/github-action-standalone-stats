@@ -29,11 +29,12 @@ const escape = (s: string) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
+/** Message backgrounds. Each passes WCAG AA (4.5:1) under the white text. */
 export const COLORS = {
   green: '#2e7d32',
-  yellowgreen: '#7cb342',
-  yellow: '#c79a00',
-  orange: '#e65100',
+  yellowgreen: '#4d7c0f',
+  yellow: '#946b00',
+  orange: '#c2410c',
   red: '#c62828',
   grey: '#6e6e6e',
 } as const;
@@ -90,6 +91,9 @@ export function testsBadge(
   return renderBadge('tests', msg, COLORS.green, detail);
 }
 
+/** Five steps, as coverage badges conventionally use. The dashboard's
+ *  meters use three coarser bands (`level()` in viewer/src/lib/format.ts),
+ *  where the number beside the bar carries the detail. */
 export function coverageColor(percent: number): string {
   if (percent >= 90) return COLORS.green;
   if (percent >= 75) return COLORS.yellowgreen;

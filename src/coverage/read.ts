@@ -32,7 +32,8 @@ const MAX_BYTES = 512 * 1024 * 1024;
 export function parseCoverageFormat(raw: string): CoverageFormat | undefined {
   const v = raw.trim().toLowerCase();
   if (!v || v === 'auto') return undefined;
-  if ((COVERAGE_FORMAT_LIST as string[]).includes(v)) return v as CoverageFormat;
+  if ((COVERAGE_FORMAT_LIST as string[]).includes(v))
+    return v as CoverageFormat;
   throw new Error(
     `Unknown coverage format ${JSON.stringify(raw)} (expected auto, ${COVERAGE_FORMAT_LIST.join(', ')})`,
   );
@@ -56,7 +57,9 @@ export function detectCoverage(
   }
   if (forced === 'lcov' || isLcov(trimmed))
     return { format: 'lcov', raw: readLcov(body) };
-  throw new Error(`${name}: not lcov or Cobertura; can't detect the coverage format`);
+  throw new Error(
+    `${name}: not lcov or Cobertura; can't detect the coverage format`,
+  );
 }
 
 /**
@@ -107,7 +110,9 @@ export async function readCoveragePaths(
     const s = await stat(p);
     if (s.isDirectory()) continue;
     if (s.size > MAX_BYTES)
-      throw new Error(`${p} is ${s.size} bytes; refusing to parse more than ${MAX_BYTES}`);
+      throw new Error(
+        `${p} is ${s.size} bytes; refusing to parse more than ${MAX_BYTES}`,
+      );
     const body = (await readFile(p, 'utf8')).replace(/^﻿/, '');
     const shown = toPosix(relative(workspace, p)) || p;
     const { format, raw } = detectCoverage(body, shown, forced);

@@ -1,11 +1,15 @@
 import { use, useState } from 'react';
 import { BranchPicker } from '../components/BranchPicker.js';
 import { RunsTable } from '../components/RunsTable.js';
+import { Choice, Toggle } from '../components/controls.js';
 import { Empty } from '../components/ui.js';
 import { getIndex } from '../lib/data.js';
-import { plural } from '../lib/format.js';
+import { fmtInt, plural } from '../lib/format.js';
 import { href, navigate, useRoute } from '../lib/router.js';
 import { branchParam, failing, onBranch } from '../lib/runs.js';
+import { usePageTitle } from '../lib/title.js';
+
+const ANY = '\u0000any';
 
 const PAGE = 50;
 
@@ -17,6 +21,7 @@ export function Runs() {
   const event = route.query.get('event') ?? '';
   const onlyFailing = route.query.get('failing') === '1';
   const [shown, setShown] = useState(PAGE);
+  usePageTitle('Runs');
 
   const events = [...new Set(index.runs.map(r => r.event))].sort();
   const runs = onBranch(index.runs, branch)
@@ -40,28 +45,28 @@ export function Runs() {
           onChange={b => set('branch', b || undefined)}
         />
         {events.length > 1 && (
-          <label className="field">
-            <span>Event</span>
-            <select value={event} onChange={e => set('event', e.target.value)}>
-              <option value="">Any event</option>
-              {events.map(e => (
-                <option key={e} value={e}>
-                  {e}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <label className="field check">
-          <input
-            type="checkbox"
-            checked={onlyFailing}
-            onChange={e => set('failing', e.target.checked ? '1' : undefined)}
+          <Choice
+            label="Event"
+            options={[
+              { id: ANY, label: 'Any event' },
+              ...events.map(e => ({ id: e, label: e })),
+            ]}
+            value={event || ANY}
+            onChange={e => set('event', e === ANY ? undefined : e)}
           />
-          <span>Only runs with failures</span>
-        </label>
+        )}
+        <Toggle
+          value={onlyFailing}
+          onChange={v => set('failing', v ? '1' : undefined)}
+        >
+          Only runs with failures
+        </Toggle>
       </div>
-      <p className="muted">{plural(runs.length, 'run')}</p>
+      <p className="muted">
+        {runs.length > shown
+          ? `Showing ${fmtInt(shown)} of ${plural(runs.length, 'run')}`
+          : plural(runs.length, 'run')}
+      </p>
       {runs.length ? (
         <>
           <RunsTable runs={runs.slice(0, shown)} />
