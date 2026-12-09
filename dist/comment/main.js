@@ -6,7 +6,7 @@ import {
   error,
   warning,
   info
-} from "../chunks/main-zpsksqty.js";
+} from "../chunks/main-ymam6w3q.js";
 import {
   parseRepo,
   getPages,
@@ -21,7 +21,7 @@ import {
   upsertComment,
   postStatuses,
   downloadReport
-} from "../chunks/main-5vwsynd1.js";
+} from "../chunks/main-m3wktw5x.js";
 
 // src/comment/main.ts
 async function run() {

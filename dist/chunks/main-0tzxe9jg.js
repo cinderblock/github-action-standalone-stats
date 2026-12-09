@@ -15,7 +15,7 @@ import {
   encodeCoverage,
   decodeCoverage,
   DefaultArtifactClient
-} from "./main-zpsksqty.js";
+} from "./main-ymam6w3q.js";
 
 // src/collect/gather.ts
 import { createHash } from "node:crypto";
