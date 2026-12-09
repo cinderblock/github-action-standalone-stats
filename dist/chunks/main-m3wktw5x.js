@@ -7,7 +7,7 @@ import {
   pct,
   formatPct,
   DefaultArtifactClient
-} from "./main-zpsksqty.js";
+} from "./main-ymam6w3q.js";
 
 // src/coverage/patch.ts
 function addedLines(patch) {
