@@ -38,7 +38,15 @@ Ships as v1.1.0 so `@v1` users get it.
 - [x] action.yml + README docs, dogfood in README
 - [x] Visual check light/dark (headless Chromium, 30/1/0 runs, flags, long branch)
 - [x] [PR #32](https://github.com/cinderblock/github-action-standalone-stats/pull/32), all 9 checks green on `1c34d20`
-- [ ] Cameron's yes: merge, tag v1.1.0, move `v1`
+- [x] Merged as `7ca0a13` (Cameron: "merge", 2026-12-10). Master run 48675162293 green; both
+      SVGs live on Pages (200, `image/svg+xml`), checked headless in light and dark.
+- [ ] Cameron's yes: tag v1.1.0, move `v1` ("merge" didn't cover the release)
 - [ ] Verify live on Pages, report to the dfu-programmer thread
 
 ## Findings
+
+- **Pre-`byTest` rows inflate the tests chart.** This repo's first few master runs (before
+  2026-11-10) have no `byTest`, so the chart falls back to the per-job sum (×3 OSes): bars of
+  ~150–270 next to ~120 from later runs, which reads as tests vanishing. dfu-programmer adopted
+  `@v1` after `byTest` shipped, so it isn't affected. Possible fix: skip rows without `byTest`
+  when the window has rows with it.
