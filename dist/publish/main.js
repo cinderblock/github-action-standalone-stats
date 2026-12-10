@@ -657,7 +657,8 @@ function testsValue(t) {
   ].filter(Boolean).join(" · ");
 }
 function testsTrendSvg(all, opts) {
-  const runs = trendRuns(all, opts.branch, opts.runs);
+  const counted = all.some((r) => r.byTest) ? all.filter((r) => r.byTest) : all;
+  const runs = trendRuns(counted, opts.branch, opts.runs);
   const newest = runs.at(-1);
   const max = niceMax(Math.max(1, ...runs.map((r) => testCounts(r).total)));
   const y = (v) => PLOT_H * v / max;
