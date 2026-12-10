@@ -118,6 +118,10 @@ describe('testsTrendSvg', () => {
   it('falls back to per-job sums for rows from before byTest', () => {
     const { byTest: _, ...old } = entry({ tests: totals({ passed: 12 }) });
     expect(testsTrendSvg([old], opts)).toContain('Tests: 12 passing');
+    // Next to rows that have per-test counts, they're left out.
+    const mixed = testsTrendSvg([old, entry()], opts);
+    expect(mixed).toContain('1 run on main');
+    expect(mixed).not.toContain('12 passing');
   });
 
   it('handles no runs and one run', () => {

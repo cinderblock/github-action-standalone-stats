@@ -271,7 +271,11 @@ export function testsValue(t: TestTotals | undefined): string {
 /** Stacked bars per run: passed, failing (hatched), skipped (hollow). Each
  *  distinct test counts once, as on the tests badge. */
 export function testsTrendSvg(all: IndexEntry[], opts: TrendOptions): string {
-  const runs = trendRuns(all, opts.branch, opts.runs);
+  // Rows from before `byTest` only have per-job sums (a test on 3 OSes
+  // counts 3 times). Mixed with per-test counts they'd read as tests
+  // vanishing, so they're only used when there's nothing newer.
+  const counted = all.some(r => r.byTest) ? all.filter(r => r.byTest) : all;
+  const runs = trendRuns(counted, opts.branch, opts.runs);
   const newest = runs.at(-1);
   const max = niceMax(Math.max(1, ...runs.map(r => testCounts(r).total)));
   const y = (v: number) => (PLOT_H * v) / max;
