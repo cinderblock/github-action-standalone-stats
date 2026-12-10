@@ -33,11 +33,11 @@ Ships as v1.1.0 so `@v1` users get it.
 
 ## Progress
 
-- [ ] Renderer `src/trend.ts` + tests
-- [ ] Wire into `applyRun`, inputs, outputs, summary
-- [ ] action.yml + README docs, dogfood in README
-- [ ] Visual check light/dark (headless)
-- [ ] PR, CI green
+- [x] Renderer `src/trend.ts` + tests (126 pass)
+- [x] Wire into `applyRun`, inputs, outputs, summary
+- [x] action.yml + README docs, dogfood in README
+- [x] Visual check light/dark (headless Chromium, 30/1/0 runs, flags, long branch)
+- [x] [PR #32](https://github.com/cinderblock/github-action-standalone-stats/pull/32), all 9 checks green on `1c34d20`
 - [ ] Cameron's yes: merge, tag v1.1.0, move `v1`
 - [ ] Verify live on Pages, report to the dfu-programmer thread
 
