@@ -11,9 +11,27 @@ export interface SummaryLinks {
   siteUrl?: string;
   badgeUrl?: string;
   coverageBadgeUrl?: string;
+  /** README trend chart URLs, when they're on. */
+  trends?: TrendUrls;
   recorded: boolean;
   /** Why the run wasn't recorded, when it wasn't. */
   note?: string;
+}
+
+export interface TrendUrls {
+  tests: string;
+  coverage?: string;
+}
+
+/** README Markdown for the trend charts, side by side, each linking to the
+ *  dashboard. */
+export function trendMarkdown(t: TrendUrls, siteUrl: string): string {
+  return [
+    `[![tests trend](${t.tests})](${siteUrl})`,
+    t.coverage ? `[![coverage trend](${t.coverage})](${siteUrl})` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 /**
@@ -268,6 +286,21 @@ export function renderSummary(
       ),
     );
 
+  if (links.trends && links.siteUrl) {
+    const charts = trendMarkdown(links.trends, links.siteUrl);
+    // The charts show stored runs, so they only include this one if it was
+    // recorded; on other runs they'd look like a result of this run.
+    if (links.recorded) out.push('### Trend', '', charts, '');
+    const badges = [
+      links.badgeUrl ? `[![tests](${links.badgeUrl})](${links.siteUrl})` : '',
+      record.coverage && links.coverageBadgeUrl
+        ? `[![coverage](${links.coverageBadgeUrl})](${links.siteUrl})`
+        : '',
+    ].filter(Boolean);
+    out.push(
+      `<details><summary>README Markdown</summary>\n\n${fence([badges.join(' '), '', charts].join('\n'))}\n\n</details>\n`,
+    );
+  }
   if (links.siteUrl) out.push(`Dashboard: ${links.siteUrl}`, '');
   if (links.note) out.push(`> ${links.note}`, '');
   else if (!links.recorded)

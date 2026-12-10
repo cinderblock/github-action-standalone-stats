@@ -44,6 +44,7 @@ import {
   defaultPagesUrl,
   compareDiff,
   PermissionError,
+  trendMarkdown,
   renderSummary,
   parseThresholds,
   evaluate,
@@ -53,7 +54,7 @@ import {
   upsertComment,
   postStatuses,
   uploadReport
-} from "../chunks/main-m3wktw5x.js";
+} from "../chunks/main-c2tejv40.js";
 
 // src/publish/main.ts
 import { cp as cp2, mkdir as mkdir2, rm as rm3, writeFile as writeFile2 } from "node:fs/promises";
@@ -413,11 +414,404 @@ function parseCarryforward(raw) {
 }
 
 // src/version.ts
-var VERSION = "1.0.0";
+var VERSION = "1.1.0";
 var GENERATOR = {
   name: "github-action-standalone-stats",
   version: VERSION
 };
+
+// src/badge.ts
+var NARROW = new Set("fijlrt!|.,:;'()[]{} ");
+var WIDE = new Set("mwMW%@");
+function charWidth(c) {
+  if (NARROW.has(c))
+    return c === " " ? 3.9 : 3.6;
+  if (WIDE.has(c))
+    return 10.5;
+  if (/[A-Z]/.test(c))
+    return 7.6;
+  if (/[0-9]/.test(c))
+    return 7;
+  if (/[a-z]/.test(c))
+    return 6.4;
+  return 7.5;
+}
+function textWidth(s) {
+  let w = 0;
+  for (const c of s)
+    w += charWidth(c);
+  return Math.ceil(w);
+}
+var escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+var COLORS = {
+  green: "#2e7d32",
+  yellowgreen: "#4d7c0f",
+  yellow: "#946b00",
+  orange: "#c2410c",
+  red: "#c62828",
+  grey: "#6e6e6e"
+};
+function renderBadge(label, message, color, detail) {
+  const lw = textWidth(label) + 10;
+  const mw = textWidth(message) + 10;
+  const w = lw + mw;
+  const l = escape(label);
+  const m = escape(message);
+  const name = detail ? `${l}: ${m} (${escape(detail)})` : `${l}: ${m}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="20" role="img" aria-label="${name}"><title>${name}</title><linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient><clipPath id="r"><rect width="${w}" height="20" rx="3" fill="#fff"/></clipPath><g clip-path="url(#r)"><rect width="${lw}" height="20" fill="#555"/><rect x="${lw}" width="${mw}" height="20" fill="${color}"/><rect width="${w}" height="20" fill="url(#s)"/></g><g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110"><text aria-hidden="true" x="${lw * 5}" y="150" fill="#010101" fill-opacity=".3" transform="scale(.1)">${l}</text><text x="${lw * 5}" y="140" transform="scale(.1)">${l}</text><text aria-hidden="true" x="${(lw + mw / 2) * 10}" y="150" fill="#010101" fill-opacity=".3" transform="scale(.1)">${m}</text><text x="${(lw + mw / 2) * 10}" y="140" transform="scale(.1)">${m}</text></g></svg>`;
+}
+function testsBadge(t, results) {
+  const bad = t.failed + t.errored;
+  const detail = results && results.total !== t.total ? `${results.total} results across jobs` : undefined;
+  if (t.total === 0)
+    return renderBadge("tests", "none", COLORS.grey);
+  if (bad)
+    return renderBadge("tests", `${bad} failing, ${t.passed} passing`, COLORS.red, detail);
+  const msg = t.skipped ? `${t.passed} passing, ${t.skipped} skipped` : `${t.passed} passing`;
+  return renderBadge("tests", msg, COLORS.green, detail);
+}
+function coverageColor(percent) {
+  if (percent >= 90)
+    return COLORS.green;
+  if (percent >= 75)
+    return COLORS.yellowgreen;
+  if (percent >= 60)
+    return COLORS.yellow;
+  if (percent >= 40)
+    return COLORS.orange;
+  return COLORS.red;
+}
+function coverageBadge(label, [hit, total]) {
+  if (!total)
+    return renderBadge(label, "n/a", COLORS.grey);
+  const p = Math.floor(1000 * hit / total) / 10;
+  return renderBadge(label, `${p.toFixed(1)}%`, coverageColor(p));
+}
+function slug(name) {
+  return name.toLowerCase().replace(/\+/g, "p").replace(/#/g, "sharp").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "x";
+}
+
+// src/trend.ts
+var TREND_FILES = {
+  tests: "tests-trend.svg",
+  coverage: "coverage-trend.svg"
+};
+function parseTrendCoverage(raw) {
+  const v = raw.trim().toLowerCase();
+  if (!v || v === "total")
+    return "total";
+  if (v === "flags" || v === "flag")
+    return "flags";
+  if (v === "components" || v === "component")
+    return "components";
+  throw new Error(`Invalid trend-coverage: ${JSON.stringify(raw)} (expected total, flags or components)`);
+}
+function parseTimeZone(raw) {
+  const z = raw.trim() || "UTC";
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone: z }).resolvedOptions().timeZone;
+  } catch {
+    throw new Error(`Invalid trend-timezone: ${JSON.stringify(raw)} (expected an IANA zone such as UTC or America/Los_Angeles)`);
+  }
+}
+function trendRuns(runs, branch, n) {
+  const on = runs.filter((r) => r.branch === branch && r.event !== "pull_request");
+  return n > 0 ? on.slice(-n) : [];
+}
+var W = 400;
+var PAD = { l: 44, r: 14 };
+var PLOT_H = 112;
+var FONT = `system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif`;
+var STYLE = `
+svg{--surface:#fcfcfb;--ink:#0b0b0b;--ink-2:#52514e;--muted:#65635e;--grid:#e1e0d9;--axis:#c3c2b7;--ring:rgba(11,11,11,.12);--good:#158055;--warn:#b87400;--bad:#c93535;--s1:#2a78d6;--s2:#eb6834;--s3:#1baf7a;--s4:#eda100;--s5:#e87ba4;--s6:#008300;--s7:#6250d6;--s8:#e34948}
+@media (prefers-color-scheme:dark){svg{--surface:#1b1b19;--ink:#ecebe7;--ink-2:#c3c2b7;--muted:#a3a199;--grid:#2e2e2b;--axis:#696862;--ring:rgba(255,255,255,.16);--good:#2bb686;--warn:#f0b429;--bad:#e05252;--s1:#3987e5;--s2:#d95926;--s3:#199e70;--s4:#c98500;--s5:#d55181;--s6:#38a856;--s7:#9085e9;--s8:#e66767}}
+text{font-family:${FONT};font-variant-numeric:tabular-nums}
+.card{fill:var(--surface);stroke:var(--ring)}
+.title{fill:var(--ink);font-size:14px;font-weight:600}
+.value{fill:var(--ink);font-size:14px;font-weight:600}
+.sub,.tick,.legend,.empty{fill:var(--muted);font-size:11px}
+.legend{fill:var(--ink-2)}
+.empty{font-size:12px}
+.grid{stroke:var(--grid);stroke-width:1}
+.axis{stroke:var(--axis);stroke-width:1}
+.pass{fill:var(--good)}
+.fail{fill:var(--bad)}
+.skip{fill:var(--surface);stroke:var(--warn);stroke-width:1.25}
+.hatch{fill:url(#h)}
+#h line{stroke:var(--surface);stroke-width:2.5;stroke-opacity:.6}
+.line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.dot{stroke:var(--surface);stroke-width:2}
+${[1, 2, 3, 4, 5, 6, 7, 8].map((k) => `.s${k}{stroke:var(--s${k})}.f${k}{fill:var(--s${k})}`).join("")}
+`.trim().replace(/\n/g, "");
+var esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+var n1 = (v) => (Math.round(v * 10) / 10).toString();
+var clip = (s, max = 24) => s.length > max ? `${s.slice(0, max - 1)}…` : s;
+function niceMax(v) {
+  if (v <= 0)
+    return 1;
+  const p = 10 ** Math.floor(Math.log10(v));
+  for (const m of [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10])
+    if (m * p >= v)
+      return Math.max(1, Math.round(m * p));
+  return 10 * p;
+}
+function fmtDate(iso, timeZone) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(new Date(iso));
+  const get = (t) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+var fmtInt = (v) => Math.round(v).toLocaleString("en-US");
+var pctOf = (p) => p && p[1] ? 100 * p[0] / p[1] : undefined;
+var fmtPct = (v) => `${(Math.floor(v * 10) / 10).toFixed(1)}%`;
+function layoutLegend(items, leftW) {
+  const widths = items.map((i) => 14 + textWidth(i.label) * 0.92 + 12);
+  const rows = [[]];
+  let room = W - PAD.r - 12 - leftW - 16;
+  let used = 0;
+  items.forEach((_, k) => {
+    const w = widths[k];
+    if (used + w > room && rows.at(-1).length) {
+      rows.push([]);
+      room = W - 24;
+      used = 0;
+    }
+    rows.at(-1).push(k);
+    used += w;
+  });
+  return { rows, widths };
+}
+function frame(a) {
+  const subW = textWidth(a.sub) * 0.92;
+  const { rows, widths } = layoutLegend(a.legend, subW);
+  const extra = a.legend.length ? (rows.length - 1) * 16 : 0;
+  const top = 58 + extra;
+  const h = top + PLOT_H + 28;
+  let legend = "";
+  rows.forEach((row, r) => {
+    const y = 44 + r * 16;
+    let x = W - 12 - row.reduce((sum, k) => sum + widths[k], 0) + 12;
+    for (const k of row) {
+      const item = a.legend[k];
+      legend += item.key(x, y - 4);
+      legend += `<text class="legend" x="${n1(x + 14)}" y="${y}">${esc(item.label)}</text>`;
+      x += widths[k];
+    }
+  });
+  const zone = a.zone;
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${h}" viewBox="0 0 ${W} ${h}" role="img" aria-labelledby="t d">`,
+    `<title id="t">${esc(`${a.title}: ${a.value}`)}</title>`,
+    `<desc id="d">${esc(a.desc)}</desc>`,
+    `<style>${STYLE}</style>`,
+    `<defs><pattern id="h" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6"/></pattern></defs>`,
+    `<rect class="card" x="0.5" y="0.5" width="${W - 1}" height="${h - 1}" rx="8"/>`,
+    `<text class="title" x="12" y="24">${esc(a.title)}</text>`,
+    `<text class="value" x="${W - 12}" y="24" text-anchor="end">${esc(a.value)}</text>`,
+    `<text class="sub" x="12" y="44">${esc(a.sub)}</text>`,
+    legend,
+    a.body(top),
+    `<line class="axis" x1="${PAD.l}" x2="${W - PAD.r}" y1="${top + PLOT_H}" y2="${top + PLOT_H}"/>`,
+    a.xLabels.replace(/\{Y\}/g, String(h - 10)).replace(/\{Z\}/g, esc(zone)),
+    `</svg>`
+  ].join("");
+}
+function yTicks(top, ticks, y, label) {
+  return ticks.map((v) => {
+    const py = n1(top + y(v));
+    return `<line class="grid" x1="${PAD.l}" x2="${W - PAD.r}" y1="${py}" y2="${py}"/><text class="tick" x="${PAD.l - 6}" y="${n1(top + y(v) + 4)}" text-anchor="end">${esc(label(v))}</text>`;
+  }).join("");
+}
+function dateLabels(runs, xOf, zone) {
+  if (!runs.length)
+    return "";
+  const first = fmtDate(runs[0].time, zone);
+  const last = fmtDate(runs.at(-1).time, zone);
+  const t = (x, anchor, s) => `<text class="tick" x="${n1(x)}" y="{Y}" text-anchor="${anchor}">${s}</text>`;
+  if (runs.length === 1)
+    return t(xOf(0), "middle", `${last} ({Z})`);
+  const right = t(Math.min(W - PAD.r, xOf(runs.length - 1) + 4), "end", last);
+  const mid = t((PAD.l + W - PAD.r) / 2, "middle", "dates in {Z}");
+  if (first === last)
+    return mid + right;
+  return t(Math.max(PAD.l, xOf(0) - 4), "start", first) + mid + right;
+}
+var span = (runs, branch) => `${runs.length === 1 ? "1 run" : `last ${runs.length} runs`} on ${clip(branch)}`;
+function emptyBody(top, branch) {
+  return `<text class="empty" x="${(PAD.l + W - PAD.r) / 2}" y="${top + PLOT_H / 2 + 4}" text-anchor="middle">No runs on ${esc(clip(branch, 40))} yet</text>`;
+}
+var testCounts = (r) => r.byTest ?? r.tests;
+function testsValue(t) {
+  if (!t || !t.total)
+    return "none";
+  const bad = t.failed + t.errored;
+  const skip = t.skipped + t.other;
+  return [
+    bad ? `${fmtInt(bad)} failing` : "",
+    `${fmtInt(t.passed)} passing`,
+    skip ? `${fmtInt(skip)} skipped` : ""
+  ].filter(Boolean).join(" · ");
+}
+function testsTrendSvg(all, opts) {
+  const runs = trendRuns(all, opts.branch, opts.runs);
+  const newest = runs.at(-1);
+  const max = niceMax(Math.max(1, ...runs.map((r) => testCounts(r).total)));
+  const y = (v) => PLOT_H * v / max;
+  const plotW = W - PAD.l - PAD.r;
+  const bw = plotW / Math.max(1, runs.length);
+  const barW = Math.max(1, Math.min(28, bw - 2));
+  const xOf = (i) => PAD.l + bw * (i + 0.5);
+  const box = (x, y) => `<rect class="pass" x="${x}" y="${y - 4}" width="10" height="10" rx="2"/>`;
+  const legend = [
+    { label: "Passed", key: box },
+    {
+      label: "Failing",
+      key: (x, y) => `<rect class="fail" x="${x}" y="${y - 4}" width="10" height="10" rx="2"/><rect class="hatch" x="${x}" y="${y - 4}" width="10" height="10" rx="2"/>`
+    },
+    {
+      label: "Skipped",
+      key: (x, y) => `<rect class="skip" x="${x + 0.6}" y="${y - 3.4}" width="8.8" height="8.8" rx="2"/>`
+    }
+  ];
+  const first = runs[0];
+  const desc = newest ? `Tests per run, each test counted once, for the ${span(runs, opts.branch)}. Newest (${fmtDate(newest.time, opts.timeZone)}): ${testsValue(testCounts(newest))}.${first && first !== newest ? ` Oldest shown (${fmtDate(first.time, opts.timeZone)}): ${testsValue(testCounts(first))}.` : ""}` : `No stored runs on ${opts.branch} yet.`;
+  return frame({
+    title: "Tests",
+    value: testsValue(newest && testCounts(newest)),
+    sub: newest ? span(runs, opts.branch) : clip(opts.branch),
+    legend: runs.length ? legend : [],
+    desc,
+    zone: opts.timeZone,
+    xLabels: dateLabels(runs, xOf, opts.timeZone),
+    body: (top) => {
+      if (!runs.length)
+        return emptyBody(top, opts.branch);
+      const steps = max % 2 ? [0, max] : [0, max / 2, max];
+      const ticks = yTicks(top, steps, (v) => PLOT_H - y(v), fmtInt);
+      const bars = runs.map((r, i) => {
+        const t = testCounts(r);
+        const segs = [
+          ["pass", t.passed],
+          ["fail", t.failed + t.errored],
+          ["skip", t.skipped + t.other]
+        ];
+        const total = y(segs.reduce((n, [, v]) => n + v, 0));
+        const minor = segs.slice(1).map(([, v]) => v ? Math.max(6, y(v)) : 0);
+        const heights = [Math.max(0, total - minor[0] - minor[1]), ...minor];
+        const x = xOf(i) - barW / 2;
+        let at = top + PLOT_H;
+        let firstSeg = true;
+        let out = "";
+        segs.forEach(([cls, v], k) => {
+          const hgt = heights[k];
+          if (!v || !hgt)
+            return;
+          const gap = firstSeg ? 0 : 2;
+          firstSeg = false;
+          at -= hgt;
+          const rx = n1(Math.min(2, barW / 4));
+          const attrs = `x="${n1(x)}" y="${n1(at)}" width="${n1(barW)}" height="${n1(Math.max(0.5, hgt - gap))}" rx="${rx}"`;
+          out += `<rect class="${cls}" ${attrs}/>`;
+          if (cls === "fail")
+            out += `<rect class="hatch" ${attrs}/>`;
+        });
+        return out;
+      });
+      return ticks + bars.join("");
+    }
+  });
+}
+function coverageSeries(runs, by) {
+  const total = [
+    { name: "Lines", slot: 1, values: runs.map((r) => r.coverage?.l) }
+  ];
+  if (by === "total")
+    return { series: total };
+  const kind = by === "flags" ? "f" : "c";
+  const names = [
+    ...new Set(runs.flatMap((r) => Object.keys(r.coverage?.[kind] ?? {})))
+  ].sort((a, b) => a.localeCompare(b));
+  if (!names.length)
+    return { series: total, note: `no ${by}, so total line coverage` };
+  if (names.length > 8)
+    return {
+      series: total,
+      note: `${names.length} ${by} is more than 8 lines, so total line coverage`
+    };
+  return {
+    series: names.map((name, k) => ({
+      name,
+      slot: k + 1,
+      values: runs.map((r) => r.coverage?.[kind]?.[name])
+    }))
+  };
+}
+function coverageTrendSvg(all, opts) {
+  const runs = trendRuns(all.filter((r) => r.coverage), opts.branch, opts.runs);
+  const newest = runs.at(-1);
+  const { series, note } = coverageSeries(runs, opts.coverage);
+  const vals = series.flatMap((s) => s.values.map(pctOf)).filter((v) => v !== undefined);
+  let lo = vals.length ? Math.floor(Math.min(...vals) / 10) * 10 : 0;
+  const hi = vals.length ? Math.min(100, Math.max(10, Math.ceil(Math.max(...vals) / 10) * 10)) : 100;
+  if (hi - lo < 10)
+    lo = Math.max(0, hi - 10);
+  const y = (p) => PLOT_H - PLOT_H * (p - lo) / Math.max(1, hi - lo);
+  const plotW = W - PAD.l - PAD.r - 8;
+  const xOf = (i) => runs.length === 1 ? PAD.l + 4 + plotW / 2 : PAD.l + 4 + plotW * i / (runs.length - 1);
+  const multi = series.length > 1;
+  const legend = multi ? series.map((s) => ({
+    label: s.name,
+    key: (x, ky) => `<line class="line s${s.slot}" x1="${x}" x2="${x + 10}" y1="${ky + 1}" y2="${ky + 1}" style="stroke-width:3"/>`
+  })) : [];
+  const total = pctOf(newest?.coverage?.l);
+  const value = total === undefined ? "none" : fmtPct(total);
+  const label = opts.coverage === "total" || note ? "line coverage" : `line coverage by ${opts.coverage === "flags" ? "flag" : "component"}`;
+  const firstTotal = pctOf(runs[0]?.coverage?.l);
+  const desc = newest ? `${label[0].toUpperCase()}${label.slice(1)} per run for the ${span(runs, opts.branch)}${note ? ` (${note})` : ""}. Newest (${fmtDate(newest.time, opts.timeZone)}): ${value} of lines${multi ? `; ${series.map((s) => `${s.name} ${pctOf(s.values.at(-1)) === undefined ? "n/a" : fmtPct(pctOf(s.values.at(-1)))}`).join(", ")}` : ""}.${firstTotal !== undefined && runs.length > 1 ? ` Oldest shown (${fmtDate(runs[0].time, opts.timeZone)}): ${fmtPct(firstTotal)}.` : ""}` : `No stored runs with coverage on ${opts.branch} yet.`;
+  return frame({
+    title: "Coverage",
+    value,
+    sub: newest ? multi ? span(runs, opts.branch) : `${series[0].name}, ${span(runs, opts.branch)}` : clip(opts.branch),
+    legend,
+    desc,
+    zone: opts.timeZone,
+    xLabels: dateLabels(runs, xOf, opts.timeZone),
+    body: (top) => {
+      if (!runs.length)
+        return emptyBody(top, opts.branch);
+      const ticks = yTicks(top, [lo, (lo + hi) / 2, hi], y, (v) => `${v}%`);
+      const lines = series.map((s) => {
+        const segs = [[]];
+        s.values.forEach((v, i) => {
+          const p = pctOf(v);
+          if (p === undefined)
+            segs.push([]);
+          else
+            segs.at(-1).push(`${n1(xOf(i))},${n1(top + y(p))}`);
+        });
+        const has = (i) => pctOf(s.values[i]) !== undefined;
+        const path = segs.filter((p) => p.length > 1).map((p) => `<polyline class="line s${s.slot}" points="${p.join(" ")}"/>`).join("");
+        let last = s.values.length - 1;
+        while (last >= 0 && pctOf(s.values[last]) === undefined)
+          last--;
+        const dots = s.values.map((v, i) => {
+          const p = pctOf(v);
+          if (p === undefined)
+            return "";
+          if (i !== last && (has(i - 1) || has(i + 1)))
+            return "";
+          return `<circle class="dot f${s.slot}" cx="${n1(xOf(i))}" cy="${n1(top + y(p))}" r="4"/>`;
+        }).join("");
+        return path + dots;
+      });
+      return ticks + lines.join("");
+    }
+  });
+}
 
 // src/publish/inputs.ts
 function parseCommentMode(raw) {
@@ -505,7 +899,11 @@ function readPublishInputs(getInput, currentRepo, envToken) {
     comment: parseCommentMode(getInput("comment")),
     thresholds: parseThresholds(getInput("thresholds")),
     thresholdStatus: parseBool(getInput("threshold-status"), "threshold-status", true),
-    failOnThreshold: parseBool(getInput("fail-on-threshold"), "fail-on-threshold", false)
+    failOnThreshold: parseBool(getInput("fail-on-threshold"), "fail-on-threshold", false),
+    trendRuns: parseIntInput(getInput("trend-runs"), "trend-runs", 30, 0, 1000),
+    trendBranch: getInput("trend-branch").trim() ? checkBranch(getInput("trend-branch").trim()) : "",
+    trendCoverage: parseTrendCoverage(getInput("trend-coverage")),
+    trendTimeZone: parseTimeZone(getInput("trend-timezone"))
   };
   const fmt = parseFormat(getInput("test-format"));
   if (fmt)
@@ -676,79 +1074,6 @@ function checkPrivacy(i) {
 import { cp, mkdir, readdir, readFile, rm as rm2, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join as join2 } from "node:path";
-
-// src/badge.ts
-var NARROW = new Set("fijlrt!|.,:;'()[]{} ");
-var WIDE = new Set("mwMW%@");
-function charWidth(c) {
-  if (NARROW.has(c))
-    return c === " " ? 3.9 : 3.6;
-  if (WIDE.has(c))
-    return 10.5;
-  if (/[A-Z]/.test(c))
-    return 7.6;
-  if (/[0-9]/.test(c))
-    return 7;
-  if (/[a-z]/.test(c))
-    return 6.4;
-  return 7.5;
-}
-function textWidth(s) {
-  let w = 0;
-  for (const c of s)
-    w += charWidth(c);
-  return Math.ceil(w);
-}
-var escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-var COLORS = {
-  green: "#2e7d32",
-  yellowgreen: "#4d7c0f",
-  yellow: "#946b00",
-  orange: "#c2410c",
-  red: "#c62828",
-  grey: "#6e6e6e"
-};
-function renderBadge(label, message, color, detail) {
-  const lw = textWidth(label) + 10;
-  const mw = textWidth(message) + 10;
-  const w = lw + mw;
-  const l = escape(label);
-  const m = escape(message);
-  const name = detail ? `${l}: ${m} (${escape(detail)})` : `${l}: ${m}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="20" role="img" aria-label="${name}"><title>${name}</title><linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient><clipPath id="r"><rect width="${w}" height="20" rx="3" fill="#fff"/></clipPath><g clip-path="url(#r)"><rect width="${lw}" height="20" fill="#555"/><rect x="${lw}" width="${mw}" height="20" fill="${color}"/><rect width="${w}" height="20" fill="url(#s)"/></g><g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110"><text aria-hidden="true" x="${lw * 5}" y="150" fill="#010101" fill-opacity=".3" transform="scale(.1)">${l}</text><text x="${lw * 5}" y="140" transform="scale(.1)">${l}</text><text aria-hidden="true" x="${(lw + mw / 2) * 10}" y="150" fill="#010101" fill-opacity=".3" transform="scale(.1)">${m}</text><text x="${(lw + mw / 2) * 10}" y="140" transform="scale(.1)">${m}</text></g></svg>`;
-}
-function testsBadge(t, results) {
-  const bad = t.failed + t.errored;
-  const detail = results && results.total !== t.total ? `${results.total} results across jobs` : undefined;
-  if (t.total === 0)
-    return renderBadge("tests", "none", COLORS.grey);
-  if (bad)
-    return renderBadge("tests", `${bad} failing, ${t.passed} passing`, COLORS.red, detail);
-  const msg = t.skipped ? `${t.passed} passing, ${t.skipped} skipped` : `${t.passed} passing`;
-  return renderBadge("tests", msg, COLORS.green, detail);
-}
-function coverageColor(percent) {
-  if (percent >= 90)
-    return COLORS.green;
-  if (percent >= 75)
-    return COLORS.yellowgreen;
-  if (percent >= 60)
-    return COLORS.yellow;
-  if (percent >= 40)
-    return COLORS.orange;
-  return COLORS.red;
-}
-function coverageBadge(label, [hit, total]) {
-  if (!total)
-    return renderBadge(label, "n/a", COLORS.grey);
-  const p = Math.floor(1000 * hit / total) / 10;
-  return renderBadge(label, `${p.toFixed(1)}%`, coverageColor(p));
-}
-function slug(name) {
-  return name.toLowerCase().replace(/\+/g, "p").replace(/#/g, "sharp").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "x";
-}
-
-// src/publish/store.ts
 function runPath(record) {
   const t = new Date(record.time);
   const yyyy = String(t.getUTCFullYear());
@@ -900,6 +1225,8 @@ async function applyRun(root, record, tests, opts) {
   const newestCov = [...index.runs].reverse().find((r) => r.coverage)?.coverage;
   if (newestCov)
     await writeCoverageBadges(join2(root, "badges"), newestCov);
+  if (opts.trend)
+    await writeTrends(join2(root, "badges"), index, opts.trend);
   await pruneDetail(root, index, opts.detailWindow ?? 50);
   if (opts.viewerDir && existsSync(opts.viewerDir)) {
     await rm2(join2(root, "assets"), { recursive: true, force: true });
@@ -916,6 +1243,20 @@ async function writeCoverageBadges(dir, c) {
     await writeFile(join2(dir, `coverage-${slug(name)}.svg`), coverageBadge(name, pair));
   for (const [name, pair] of Object.entries(c.f ?? {}))
     await writeFile(join2(dir, `flag-${slug(name)}.svg`), coverageBadge(name, pair));
+}
+async function writeTrends(dir, index, opts) {
+  const tests = join2(dir, TREND_FILES.tests);
+  const cov = join2(dir, TREND_FILES.coverage);
+  if (opts.runs <= 0) {
+    await rm2(tests, { force: true });
+    await rm2(cov, { force: true });
+    return;
+  }
+  await writeFile(tests, testsTrendSvg(index.runs, opts));
+  if (index.runs.some((r) => r.coverage))
+    await writeFile(cov, coverageTrendSvg(index.runs, opts));
+  else
+    await rm2(cov, { force: true });
 }
 async function pruneDetail(root, index, window) {
   const dir = join2(root, "data", "detail");
@@ -1027,6 +1368,13 @@ async function run() {
       warning(`Patch coverage skipped: ${err.message}`);
     }
   }
+  const trendBranch = inputs.trendBranch || ctx.defaultBranch || ctx.commit.branch;
+  const trend = trendBranch ? {
+    branch: trendBranch,
+    runs: inputs.trendRuns,
+    coverage: inputs.trendCoverage,
+    timeZone: inputs.trendTimeZone
+  } : undefined;
   const carryforward = parseCarryforward(inputs.carryforward);
   const build = (base) => {
     const cov = buildCoverage(uploads, {
@@ -1105,6 +1453,7 @@ async function run() {
           window: inputs.historyWindow,
           detailWindow: inputs.detailWindow,
           ...built.cov ? { detail: built.cov.detail } : {},
+          ...trend ? { trend } : {},
           ...inputs.viewer && existsSync2(viewerDir()) ? { viewerDir: viewerDir() } : {},
           generator: GENERATOR
         });
@@ -1131,12 +1480,18 @@ async function run() {
   if (record.coverage?.carriedForward.length)
     info(`Carried forward from the baseline: ${record.coverage.carriedForward.join(", ")}`);
   const cmp = baseline ? compare(record, tests, baseline.record) : undefined;
+  const trends = trend && trend.runs > 0 ? {
+    tests: `${siteUrl}badges/${TREND_FILES.tests}`,
+    ...record.coverage ? { coverage: `${siteUrl}badges/${TREND_FILES.coverage}` } : {}
+  } : undefined;
   publishOutputs(record, cmp?.newFailures.length ?? 0, siteUrl, recorded);
+  setOutput("trend-markdown", trends ? trendMarkdown(trends, siteUrl) : "");
   const badgeUrl = `${siteUrl}badges/tests.svg`;
   const summaryLinks = {
     siteUrl,
     badgeUrl,
     coverageBadgeUrl: `${siteUrl}badges/coverage.svg`,
+    ...trends ? { trends } : {},
     recorded,
     ...note ? { note } : {}
   };
