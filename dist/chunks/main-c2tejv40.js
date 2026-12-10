@@ -258,6 +258,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // src/publish/summary.ts
+function trendMarkdown(t, siteUrl) {
+  return [
+    `[![tests trend](${t.tests})](${siteUrl})`,
+    t.coverage ? `[![coverage trend](${t.coverage})](${siteUrl})` : ""
+  ].filter(Boolean).join(" ");
+}
 var md = (s) => s.replace(/([\\`*_[\]<>|])/g, "\\$1").replace(/@(?=[\w-])|#(?=\d)/g, "$&&#8203;");
 var code = (s) => `\`${s.replace(/[`|\n]/g, "?")}\``;
 function fence(text, indent = "") {
@@ -435,6 +441,22 @@ ${rows.join(`
   }
   if (record.coverage)
     out.push(...renderCoverage(record.coverage, cmp?.coverage?.baseRun.coverage, cmp?.baseSha, links.coverageBadgeUrl, links.siteUrl));
+  if (links.trends && links.siteUrl) {
+    const charts = trendMarkdown(links.trends, links.siteUrl);
+    if (links.recorded)
+      out.push("### Trend", "", charts, "");
+    const badges = [
+      links.badgeUrl ? `[![tests](${links.badgeUrl})](${links.siteUrl})` : "",
+      record.coverage && links.coverageBadgeUrl ? `[![coverage](${links.coverageBadgeUrl})](${links.siteUrl})` : ""
+    ].filter(Boolean);
+    out.push(`<details><summary>README Markdown</summary>
+
+${fence([badges.join(" "), "", charts].join(`
+`))}
+
+</details>
+`);
+  }
   if (links.siteUrl)
     out.push(`Dashboard: ${links.siteUrl}`, "");
   if (links.note)
@@ -1107,4 +1129,4 @@ async function downloadReport(findBy) {
   }
 }
 
-export { patchCoverage, parseRepo, getRepo, getPages, createRepo, enablePages, defaultPagesUrl, compareDiff, PermissionError, getRun, getPull, renderSummary, parseThresholds, evaluate, failedRules, buildReport, sanitizeReport, thresholdLine, upsertComment, postStatuses, uploadReport, downloadReport };
+export { patchCoverage, parseRepo, getRepo, getPages, createRepo, enablePages, defaultPagesUrl, compareDiff, PermissionError, getRun, getPull, trendMarkdown, renderSummary, parseThresholds, evaluate, failedRules, buildReport, sanitizeReport, thresholdLine, upsertComment, postStatuses, uploadReport, downloadReport };

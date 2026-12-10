@@ -33,6 +33,7 @@ import {
 import { buildCoverage, parseCarryforward } from '../src/publish/coverage.js';
 import { buildRecord } from '../src/publish/merge.js';
 import { applyRun, readDetail } from '../src/publish/store.js';
+import type { TrendCoverage } from '../src/trend.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const out = resolve(process.argv[2] ?? join(root, 'viewer', '.demo'));
@@ -297,6 +298,12 @@ const opts = {
   window: 100,
   detailWindow: 50,
   generator: { name: 'github-action-standalone-stats', version: 'demo' },
+  trend: {
+    branch: 'main',
+    runs: 30,
+    coverage: (process.env.TREND_COVERAGE ?? 'total') as TrendCoverage,
+    timeZone: process.env.TREND_TZ ?? 'UTC',
+  },
 };
 const carry = parseCarryforward('true');
 

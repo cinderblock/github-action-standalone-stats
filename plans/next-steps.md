@@ -67,6 +67,8 @@ Order of work, as Cameron set it:
 5. ✅ Phase 4, PR comments (`workflow_run` companion), thresholds (`8cfa15b`).
 6. ✅ Released v1.0.0 (plus moving `v1`) on all three actions, 2026-11-10. See
    `plans/release-v1.md`.
+7. README trend charts (`badges/tests-trend.svg`, `coverage-trend.svg`), for v1.1.0. Asked for
+   by the dfu-programmer thread, 2026-12-10. See `plans/trend-charts.md`.
 
 ### Phase 2 design (decided while building, 2026-11-08)
 

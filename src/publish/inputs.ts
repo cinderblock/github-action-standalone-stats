@@ -7,6 +7,11 @@ import type { CoverageFormat } from '../coverage/model.js';
 import { parseCoverageFormat } from '../coverage/read.js';
 import { DEFAULT_PREFIX } from '../upload.js';
 import { parseThresholds, type Rule } from '../thresholds.js';
+import {
+  parseTimeZone,
+  parseTrendCoverage,
+  type TrendCoverage,
+} from '../trend.js';
 
 /** `auto` comments directly when the token can, and hands off to the
  *  companion otherwise; `artifact` always hands off. */
@@ -58,6 +63,12 @@ export interface PublishInputs {
   thresholds: Rule[];
   thresholdStatus: boolean;
   failOnThreshold: boolean;
+  /** Runs in the README trend charts; 0 turns them off. */
+  trendRuns: number;
+  /** '' = the repo's default branch. */
+  trendBranch: string;
+  trendCoverage: TrendCoverage;
+  trendTimeZone: string;
 }
 
 export function parseBool(raw: string, name: string, dflt: boolean): boolean {
@@ -210,6 +221,12 @@ export function readPublishInputs(
       'fail-on-threshold',
       false,
     ),
+    trendRuns: parseIntInput(getInput('trend-runs'), 'trend-runs', 30, 0, 1000),
+    trendBranch: getInput('trend-branch').trim()
+      ? checkBranch(getInput('trend-branch').trim())
+      : '',
+    trendCoverage: parseTrendCoverage(getInput('trend-coverage')),
+    trendTimeZone: parseTimeZone(getInput('trend-timezone')),
   };
   const fmt = parseFormat(getInput('test-format'));
   if (fmt) inputs.testFormat = fmt;

@@ -69,6 +69,28 @@ inputs:
     description: Runs whose line-level coverage is kept (older runs keep totals only).
     default: '50'
 
+  # ---- README trend charts ----
+  trend-runs:
+    description: >-
+      Runs shown in the README trend charts (`badges/tests-trend.svg` and
+      `badges/coverage-trend.svg`), newest last. `0` turns them off.
+    default: '30'
+  trend-branch:
+    description: >-
+      Branch the trend charts follow; pull request runs are never included.
+      Default: the repository's default branch.
+    default: ''
+  trend-coverage:
+    description: >-
+      What the coverage chart draws: `total` line coverage, or one line per
+      `flags` or `components` (up to 8).
+    default: total
+  trend-timezone:
+    description: >-
+      Time zone of the dates on the trend charts, an IANA name such as
+      `America/Los_Angeles`. The charts say which zone they use.
+    default: UTC
+
   # ---- Pull requests and checks ----
   comment:
     description: >-
@@ -192,6 +214,11 @@ outputs:
     description: URL of the coverage badge (empty without coverage).
   coverage-badge-markdown:
     description: Markdown for a README coverage badge.
+  trend-markdown:
+    description: >-
+      Markdown for the README trend charts (tests, and coverage when there
+      is any), side by side, each linking to the dashboard. Empty when
+      `trend-runs` is 0.
   thresholds-passed:
     description: '`true` or `false` when there were thresholds to check, else empty.'
   comment-url:

@@ -34,7 +34,8 @@ import { readPublishInputs, type PublishInputs } from './inputs.js';
 import { buildRecord, compare } from './merge.js';
 import { checkPrivacy } from './privacy.js';
 import { applyRun, readBaseline, readDetail } from './store.js';
-import { renderSummary } from './summary.js';
+import { renderSummary, trendMarkdown } from './summary.js';
+import { TREND_FILES, type TrendOptions } from '../trend.js';
 
 interface Baseline {
   record: RunRecord;
@@ -174,6 +175,18 @@ async function run(): Promise<void> {
 
   // The record depends on the baseline (carried-forward coverage), so it's
   // built after reading it, and rebuilt if a push race means a new clone.
+  // README trend charts follow the default branch unless told otherwise.
+  const trendBranch =
+    inputs.trendBranch || ctx.defaultBranch || ctx.commit.branch;
+  const trend: TrendOptions | undefined = trendBranch
+    ? {
+        branch: trendBranch,
+        runs: inputs.trendRuns,
+        coverage: inputs.trendCoverage,
+        timeZone: inputs.trendTimeZone,
+      }
+    : undefined;
+
   const carryforward = parseCarryforward(inputs.carryforward);
   const build = (base?: Baseline) => {
     const cov = buildCoverage(uploads, {
@@ -270,6 +283,7 @@ async function run(): Promise<void> {
           window: inputs.historyWindow,
           detailWindow: inputs.detailWindow,
           ...(built.cov ? { detail: built.cov.detail } : {}),
+          ...(trend ? { trend } : {}),
           ...(inputs.viewer && existsSync(viewerDir())
             ? { viewerDir: viewerDir() }
             : {}),
@@ -312,13 +326,27 @@ async function run(): Promise<void> {
       `Carried forward from the baseline: ${record.coverage.carriedForward.join(', ')}`,
     );
   const cmp = baseline ? compare(record, tests, baseline.record) : undefined;
+  const trends =
+    trend && trend.runs > 0
+      ? {
+          tests: `${siteUrl}badges/${TREND_FILES.tests}`,
+          ...(record.coverage
+            ? { coverage: `${siteUrl}badges/${TREND_FILES.coverage}` }
+            : {}),
+        }
+      : undefined;
   publishOutputs(record, cmp?.newFailures.length ?? 0, siteUrl, recorded);
+  core.setOutput(
+    'trend-markdown',
+    trends ? trendMarkdown(trends, siteUrl) : '',
+  );
 
   const badgeUrl = `${siteUrl}badges/tests.svg`;
   const summaryLinks = {
     siteUrl,
     badgeUrl,
     coverageBadgeUrl: `${siteUrl}badges/coverage.svg`,
+    ...(trends ? { trends } : {}),
     recorded,
     ...(note ? { note } : {}),
   };

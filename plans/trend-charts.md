@@ -1,0 +1,44 @@
+# Trend charts for READMEs (v1.1)
+
+## Goal
+
+Static, self-contained SVG trend charts next to the badges, so a README can show tests and
+coverage over time: `stats/badges/tests-trend.svg` and `stats/badges/coverage-trend.svg`.
+Asked for by the dfu-programmer thread (Cameron wants a chart in dfu-programmer's README).
+Ships as v1.1.0 so `@v1` users get it.
+
+## Environment
+
+- Worktree `C:\Users\camer\.t3\worktrees\github-action-standalone-stats\feat-trend-svgs-f3370e70226d31d4`,
+  branch `feat/trend-svgs` off master `e093b19`.
+- Report back when released to the dfu-programmer T3 thread `3a23d13f-72c5-4ffc-b453-7cdbcf8c64ae`
+  (`t3_thread_send`, mode `queue`): release tag, the chart Markdown, Pages URLs.
+
+## Decisions
+
+- Rendered in `applyRun` from `data/index.json` (only recorded runs), like the badges.
+- Runs: the last `trend-runs` (30) non-PR runs on `trend-branch` (default: the repo's default
+  branch). `trend-runs: 0` turns the charts off and removes old ones.
+- Tests chart counts each test once (`byTest`, falling back to the per-job sum for old rows),
+  stacked passed / failing / skipped. Failing is hatched, skipped hollow: same as the dashboard.
+- Coverage chart: total line coverage; `trend-coverage: flags` or `components` draws one line per
+  flag/component instead, with the dashboard's slot order (sorted names), so colors match.
+  More than 8 series falls back to the total.
+- Opaque card background (surface color), so the image reads even when GitHub's theme and the
+  OS theme disagree (`prefers-color-scheme` inside an `<img>` follows the OS/browser).
+- Dates are `YYYY-MM-DD` in `trend-timezone` (default `UTC`), and the chart says which zone.
+- `badge-markdown` is left as is (it's documented as one badge; changing it could break rows of
+  badges). New output `trend-markdown`, and the job summary gets the charts plus a collapsed
+  README snippet.
+
+## Progress
+
+- [ ] Renderer `src/trend.ts` + tests
+- [ ] Wire into `applyRun`, inputs, outputs, summary
+- [ ] action.yml + README docs, dogfood in README
+- [ ] Visual check light/dark (headless)
+- [ ] PR, CI green
+- [ ] Cameron's yes: merge, tag v1.1.0, move `v1`
+- [ ] Verify live on Pages, report to the dfu-programmer thread
+
+## Findings

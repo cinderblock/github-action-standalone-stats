@@ -14,12 +14,19 @@ import {
   type TestsIndex,
 } from '../model.js';
 import type { MergedTest } from './merge.js';
+import {
+  coverageTrendSvg,
+  testsTrendSvg,
+  TREND_FILES,
+  type TrendOptions,
+} from '../trend.js';
 
 /**
  * Layout under the stats directory (default `gh-pages:stats/`):
  *
  *   index.html, assets/…        viewer (copied from the action)
  *   badges/tests.svg, coverage.svg, coverage-<component>.svg, flag-<flag>.svg
+ *   badges/tests-trend.svg, coverage-trend.svg   README trend charts
  *   data/meta.json              schema + generator
  *   data/detail/<runKey>.json   line coverage, newest `detailWindow` runs only
  *   data/index.json             one row per stored run (charts, run list)
@@ -178,6 +185,8 @@ export interface ApplyOptions {
   detailWindow?: number;
   /** This run's line detail, written to `record.coverage.detail`. */
   detail?: DetailFile;
+  /** README trend charts; `runs: 0` removes them. Left alone when absent. */
+  trend?: TrendOptions;
   /** Directory holding the built viewer; skipped if missing. */
   viewerDir?: string;
   generator: { name: string; version: string };
@@ -229,6 +238,7 @@ export async function applyRun(
   );
   const newestCov = [...index.runs].reverse().find(r => r.coverage)?.coverage;
   if (newestCov) await writeCoverageBadges(join(root, 'badges'), newestCov);
+  if (opts.trend) await writeTrends(join(root, 'badges'), index, opts.trend);
 
   await pruneDetail(root, index, opts.detailWindow ?? 50);
 
@@ -257,6 +267,21 @@ async function writeCoverageBadges(dir: string, c: IndexCoverage) {
       join(dir, `flag-${slug(name)}.svg`),
       coverageBadge(name, pair),
     );
+}
+
+/** The trend charts, from the index. Coverage only once some run has it. */
+async function writeTrends(dir: string, index: IndexFile, opts: TrendOptions) {
+  const tests = join(dir, TREND_FILES.tests);
+  const cov = join(dir, TREND_FILES.coverage);
+  if (opts.runs <= 0) {
+    await rm(tests, { force: true });
+    await rm(cov, { force: true });
+    return;
+  }
+  await writeFile(tests, testsTrendSvg(index.runs, opts));
+  if (index.runs.some(r => r.coverage))
+    await writeFile(cov, coverageTrendSvg(index.runs, opts));
+  else await rm(cov, { force: true });
 }
 
 /** Keep line detail for the newest `window` runs; it's the bulky part. */

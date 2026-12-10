@@ -12,6 +12,8 @@ per-component breakdowns, carryforward and patch coverage on pull requests.
 [![tests](https://cinderblock.github.io/github-action-standalone-stats/stats/badges/tests.svg)](https://cinderblock.github.io/github-action-standalone-stats/stats/)
 [![coverage](https://cinderblock.github.io/github-action-standalone-stats/stats/badges/coverage.svg)](https://cinderblock.github.io/github-action-standalone-stats/stats/)
 
+[![tests trend](https://cinderblock.github.io/github-action-standalone-stats/stats/badges/tests-trend.svg)](https://cinderblock.github.io/github-action-standalone-stats/stats/) [![coverage trend](https://cinderblock.github.io/github-action-standalone-stats/stats/badges/coverage-trend.svg)](https://cinderblock.github.io/github-action-standalone-stats/stats/)
+
 **[See it live: this repo's own dashboard →](https://cinderblock.github.io/github-action-standalone-stats/stats/)**
 
 ## What it does
@@ -38,6 +40,9 @@ per-component breakdowns, carryforward and patch coverage on pull requests.
   3 OSes shows as 1, and fails the badge if it fails on any of them. The
   dashboard is a small static app that reads the JSON directly; see
   [Dashboard](#dashboard).
+- And **trend charts for your README**: tests and coverage over the last 30
+  runs, as plain SVG images that follow light and dark mode. See
+  [README badges and trend charts](#readme-badges-and-trend-charts).
 
 ## Quick start: one job
 
@@ -66,8 +71,9 @@ jobs:
 
 Then turn on Pages: **Settings → Pages → Deploy from a branch → `gh-pages` /
 `(root)`**. The dashboard is at `https://<owner>.github.io/<repo>/stats/` and
-the badge at `…/stats/badges/tests.svg`. The exact Markdown is in the
-`badge-markdown` output and in the job summary.
+the badge at `…/stats/badges/tests.svg`, with trend charts beside it (see
+[README badges and trend charts](#readme-badges-and-trend-charts)). The exact
+Markdown is in the job summary.
 
 ## A matrix: collect in each job, publish once
 
@@ -332,6 +338,39 @@ system, or pick Light or Dark at the bottom of any page (remembered in your
 browser). On a phone, the run list becomes cards and every page fits the
 screen.
 
+## README badges and trend charts
+
+Every recorded run refreshes the badges and two trend charts in
+`stats/badges/`. They're static SVGs, so GitHub shows them like any image:
+
+```md
+[![tests](https://<owner>.github.io/<repo>/stats/badges/tests.svg)](https://<owner>.github.io/<repo>/stats/)
+[![coverage](https://<owner>.github.io/<repo>/stats/badges/coverage.svg)](https://<owner>.github.io/<repo>/stats/)
+
+[![tests trend](https://<owner>.github.io/<repo>/stats/badges/tests-trend.svg)](https://<owner>.github.io/<repo>/stats/) [![coverage trend](https://<owner>.github.io/<repo>/stats/badges/coverage-trend.svg)](https://<owner>.github.io/<repo>/stats/)
+```
+
+The `badge-markdown`, `coverage-badge-markdown` and `trend-markdown` outputs
+hold the exact Markdown, and the job summary has all of it under **README
+Markdown**.
+
+- **`tests-trend.svg`**: passed, failing and skipped tests per run, stacked,
+  counting each test once (as the badge does). Failing is hatched and skipped
+  hollow, as on the dashboard.
+- **`coverage-trend.svg`**: line coverage per run. `trend-coverage: flags` (or
+  `components`) draws one line per flag instead, with a legend, in the
+  dashboard's colors. Written once any run has coverage.
+- They show the last `trend-runs` (30) runs on `trend-branch` (the default
+  branch), never pull requests, with the newest value in the corner and the
+  dates under the axis in `trend-timezone` (UTC). Each is 400 px wide, so two
+  fit side by side on GitHub and stack on a phone.
+- Light and dark follow the viewer's system setting through
+  `prefers-color-scheme`. Inside an image that's the browser's setting, not
+  GitHub's theme, so each chart has its own background and reads either way.
+- Each has an SVG `<title>` and `<desc>` that say the newest and oldest values
+  in words, for screen readers.
+- `trend-runs: 0` turns them off and removes old ones.
+
 ## Where things live
 
 Default: branch `gh-pages`, directory `stats/`. It sits next to whatever else
@@ -341,6 +380,7 @@ your Pages site serves.
 stats/
   index.html, assets/              dashboard (replaced on every publish)
   badges/tests.svg, coverage.svg   and coverage-<component>.svg, flag-<flag>.svg
+  badges/tests-trend.svg, coverage-trend.svg   README trend charts
   data/meta.json                   schema version, generator
   data/index.json                  one row per stored run (charts, run list)
   data/tests.json                  per-test history for the last N runs (flaky/slow)
@@ -397,6 +437,10 @@ full clones of your repo. That's why the data is kept compact.
 | `thresholds`                          |                         | Coverage rules, `name: number` per line. See [Thresholds](#thresholds).            |
 | `threshold-status`                    | `true`                  | Post thresholds as commit statuses.                                                |
 | `fail-on-threshold`                   | `false`                 | Fail this step when a threshold isn't met.                                         |
+| `trend-runs`                          | `30`                    | Runs in the README trend charts; `0` turns them off.                               |
+| `trend-branch`                        | default branch          | Branch the trend charts follow (never PR runs).                                    |
+| `trend-coverage`                      | `total`                 | Coverage chart: `total`, or a line per `flags` or `components` (up to 8).          |
+| `trend-timezone`                      | `UTC`                   | IANA time zone for the chart dates.                                                |
 
 `collect` takes `tests` and/or `coverage` (globs), `test-format`,
 `coverage-format`, `flags`, `id` (only if one job runs `collect` twice),
@@ -419,6 +463,7 @@ full clones of your repo. That's why the data is kept compact.
 | `new-failures`                                                 | Tests failing now that weren't in the baseline run. |
 | `coverage-lines`, `coverage-branches`, `coverage-patch`        | Percent, two decimals; empty when there's none.     |
 | `coverage-badge-url`, `coverage-badge-markdown`                | Coverage badge, and README Markdown for it.         |
+| `trend-markdown`                                               | README Markdown for both trend charts.              |
 | `thresholds-passed`                                            | `true`/`false` when thresholds are set, else empty. |
 | `comment-url`                                                  | The PR comment, when this step posted it.           |
 
