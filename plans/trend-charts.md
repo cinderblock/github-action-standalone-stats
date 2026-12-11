@@ -40,13 +40,18 @@ Ships as v1.1.0 so `@v1` users get it.
 - [x] [PR #32](https://github.com/cinderblock/github-action-standalone-stats/pull/32), all 9 checks green on `1c34d20`
 - [x] Merged as `7ca0a13` (Cameron: "merge", 2026-12-10). Master run 48675162293 green; both
       SVGs live on Pages (200, `image/svg+xml`), checked headless in light and dark.
-- [ ] Cameron's yes: tag v1.1.0, move `v1` ("merge" didn't cover the release)
-- [ ] Verify live on Pages, report to the dfu-programmer thread
+- [x] Fix for pre-`byTest` rows (Cameron: "Fix, then release"): [PR #33](https://github.com/cinderblock/github-action-standalone-stats/pull/33),
+      merged as `dcab5c6`; master run 48677448831 green.
+- [x] Tagged annotated `v1.1.0` and moved `v1` to `dcab5c6`;
+      [release v1.1.0](https://github.com/cinderblock/github-action-standalone-stats/releases/tag/v1.1.0).
+- [x] Live on Pages and through camo on this README (all four images 200, `image/svg+xml`);
+      the tests chart now shows the 14 runs with per-test counts.
+- [x] Reported to the dfu-programmer thread (2026-12-10).
 
 ## Findings
 
 - **Pre-`byTest` rows inflate the tests chart.** This repo's first few master runs (before
   2026-11-10) have no `byTest`, so the chart falls back to the per-job sum (×3 OSes): bars of
   ~150–270 next to ~120 from later runs, which reads as tests vanishing. dfu-programmer adopted
-  `@v1` after `byTest` shipped, so it isn't affected. Possible fix: skip rows without `byTest`
-  when the window has rows with it.
+  `@v1` after `byTest` shipped, so it isn't affected. Fixed in #33: rows without `byTest` are
+  left out when the index has rows with it.
